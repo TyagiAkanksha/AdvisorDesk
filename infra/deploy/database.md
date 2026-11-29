@@ -26,12 +26,13 @@ API + both frontends come up together via compose).**
 - The Supabase pooler connection string — same `DATABASE_URL` value and source as
   `env-checklist.md`'s API row: Supabase dashboard → your project
   (`qfsknrtxibdtjyxxeykv`) → Connect → "Connection string".
-- Your OpenAI API key — same `OPENAI_API_KEY` value and source as `env-checklist.md`'s API
-  row: platform.openai.com → API keys. The seed step makes real embedding calls (via OpenAI's
-  `text-embedding-3-small`), so this has to be a real, working key.
+- No embedding API key. The seed step embeds in-process with the default local model
+  (`EMBEDDING_PROVIDER=local`, `BAAI/bge-small-en-v1.5`); the first run downloads it (~100 MB) to
+  fastembed's cache, which defaults to a temp dir and does not survive a reboot. An OpenAI key is
+  needed only if you deliberately seed with `EMBEDDING_PROVIDER=openai` (the fallback).
 
-**Never put either value in a file in this repo — including this one.** Export them inline on
-the command line, in your own shell, for these two one-shot commands only, exactly like every
+**Never put the connection string in a file in this repo — including this one.** Export it inline
+on the command line, in your own shell, for these one-shot commands only, exactly like every
 other secret in `env-checklist.md`.
 
 ## 1. Apply migrations
@@ -55,9 +56,16 @@ re-running `upgrade head` against an already-migrated database is a safe no-op.
 
 ```sh
 cd apps/api && DATABASE_URL=<same pooler string as above> \
-  OPENAI_API_KEY=<paste your OpenAI API key here, in your shell only> \
+  EMBEDDING_PROVIDER=local \
   uv run python -m app.seed
 ```
+
+`Settings` reads only the process environment (no `.env` file), so set `EMBEDDING_PROVIDER`
+explicitly on the command line, to the embedder that produced (or will produce) the target
+database's vectors: `local` for production. **Never seed or re-embed with a different embedder
+than the one behind the database's existing vectors** — that mixes two embedding spaces in one
+corpus and silently breaks retrieval. When you switch embedders, re-embed everything
+(`apps/api/scripts/reembed.py`) with the new provider.
 
 Same "must run from `apps/api`" reason as above — `python -m app.seed` needs the `app` package
 importable, and the same reasoning applies to `scripts/mint_mcp_token.py` later
@@ -65,8 +73,9 @@ importable, and the same reasoning applies to `scripts/mint_mcp_token.py` later
 
 This runs the real content lifecycle for every file in `seed/sample_content/*.md` — draft
 creation, then a real publish (chunk + embed + insert) for everything marked
-`status: published` — through the actual OpenAI `text-embedding-3-small` embedding endpoint, not
-a fake. Expect it to take a little while and to count against your OpenAI API usage.
+`status: published` — through the real embedder (the local `bge-small-en-v1.5` model by default,
+not a fake). Expect it to take a little while (plus the one-time model download on a first run);
+under `EMBEDDING_PROVIDER=openai` it would instead count against your OpenAI API usage.
 
 Expected output on a first run against a freshly migrated, empty database (the real numbers this
 repo's own local run recorded — see the root `README.md`'s Implementation notes):

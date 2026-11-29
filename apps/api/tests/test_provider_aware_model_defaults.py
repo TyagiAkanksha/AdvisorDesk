@@ -180,9 +180,11 @@ def test_claude_chat_model_rejected_under_openai_and_nvidia(provider: str) -> No
     assert _ANTHROPIC_KEY not in str(exc.value)
 
 
-def test_claude_chat_model_rejected_when_llm_provider_is_openai() -> None:
+def test_gpt_chat_model_rejected_when_llm_provider_is_left_at_the_default() -> None:
+    """The leftover-`.env` trap: `LLM_PROVIDER` unset now means anthropic, so an old gpt-*
+    CHAT_MODEL must fail the family check rather than silently run against the wrong provider."""
     with pytest.raises(ValueError, match="chat_model"):
-        _settings(llm_provider="openai", chat_model=_HAIKU)
+        _settings(chat_model=_CHAT_DEFAULT)
 
 
 def test_claude_chat_model_from_env_rejected_under_openai(monkeypatch: pytest.MonkeyPatch) -> None:

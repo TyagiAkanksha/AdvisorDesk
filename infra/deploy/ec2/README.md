@@ -23,7 +23,7 @@ Files:
    rate limiter + metrics require a single instance — see `../prod/docker-compose.yml` and PRD §9).
 4. **Elastic IP** — allocate + associate; point the three Cloudflare DNS records
    (`advisordesk`, `admin.advisordesk`, `api.advisordesk`) at it, **grey-cloud (DNS-only)**.
-5. **SSM parameters** — create `/advisordesk/{DATABASE_URL, OPENAI_API_KEY, SESSION_SECRET,
+5. **SSM parameters** — create `/advisordesk/{DATABASE_URL, ANTHROPIC_API_KEY, OPENAI_API_KEY, SESSION_SECRET,
    GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET}` as SecureString and `/advisordesk/ADMIN_EMAILS` as String
    (owner-supplied values; never committed). See `../env-checklist.md`.
 6. **App bring-up** — stage `../prod/{docker-compose.yml, Caddyfile, fetch-secrets.sh}` into

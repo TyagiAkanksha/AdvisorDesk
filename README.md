@@ -25,9 +25,15 @@ described next. **Never commit `.env`** (it's gitignored; only `.env.example` is
 
 The defaults are Claude for chat/agent/eval judge (`LLM_PROVIDER=anthropic`) and in-process local
 embeddings (`EMBEDDING_PROVIDER=local`, `BAAI/bge-small-en-v1.5`, no key needed): the one key you
-must fill is `ANTHROPIC_API_KEY`. The first local run downloads the bge-small model (or reuses
-the cache), and any rows previously embedded with OpenAI's `text-embedding-3-small` need a re-embed
-(`python scripts/reembed.py`) because the embedding space changes. OpenAI/NVIDIA remain an opt-in
+must fill is `ANTHROPIC_API_KEY`. On the documented `docker compose ... --build` path the bge-small
+model is baked into the image at build time and the runtime stays offline; a host-side `uv run`
+downloads it on first use into fastembed's cache (a temp dir by default, so it does not survive a
+reboot). Any rows previously embedded with OpenAI's `text-embedding-3-small` need a re-embed
+(`python scripts/reembed.py`) because the embedding space changes. **Upgrading a pre-v1.9 `.env`:**
+set `EMBEDDING_PROVIDER=local`, add `ANTHROPIC_API_KEY`, set `LLM_PROVIDER=anthropic`, and delete
+any `SIMILARITY_THRESHOLD=0.5`, `CHAT_MODEL=gpt-*`, `EMBEDDING_MODEL` and `LLM_BASE_URL` lines
+(a leftover gpt-* `CHAT_MODEL` fails at boot and an explicit `0.5` threshold stops refusals under
+local), then re-embed. OpenAI/NVIDIA remain an opt-in
 fallback: see the commented fallback block in `.env.example` (`LLM_PROVIDER=openai`,
 `EMBEDDING_PROVIDER=openai`, `OPENAI_API_KEY`).
 

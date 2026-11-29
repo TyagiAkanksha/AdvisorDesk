@@ -25,7 +25,7 @@ _PROVIDER_DEFAULT_BASE_URLS: dict[str, str] = {
 }
 
 
-_ANTHROPIC_DEFAULT_MODEL = "claude-haiku-5-5"
+_ANTHROPIC_DEFAULT_CHAT_MODEL = "claude-haiku-5-5"
 # DESIGN D7: the eval judge must be STRONGER than the answerer (Haiku), so the Anthropic judge
 # default is Sonnet. The adapters send no temperature/top_p/top_k, which Claude rejects.
 _ANTHROPIC_DEFAULT_JUDGE_MODEL = "claude-sonnet-5-5"
@@ -99,9 +99,11 @@ class Settings(BaseSettings):
     # Empty-`SecretStr` default and repr-hiding mirror every other secret
     # field, `nvidia_api_key` included.
     openai_api_key: SecretStr = SecretStr("")
-    # Anthropic (Claude) credential — used only when `llm_provider="anthropic"`. The field name
-    # is in the choices so `Settings(anthropic_api_key=...)` works; `CLAUDE_API_KEY` is the name
-    # the repo's `.env` already uses.
+    # Anthropic (Claude) credential — used when `llm_provider="anthropic"` and by an Anthropic eval
+    # judge (`effective_judge_provider == "anthropic"`, which can be set apart from the chat
+    # provider via `judge_provider`). The field name is in the choices so
+    # `Settings(anthropic_api_key=...)` works; `CLAUDE_API_KEY` is the name the repo's `.env`
+    # already uses.
     anthropic_api_key: SecretStr = Field(
         default=SecretStr(""),
         validation_alias=AliasChoices("anthropic_api_key", "ANTHROPIC_API_KEY", "CLAUDE_API_KEY"),
@@ -117,9 +119,8 @@ class Settings(BaseSettings):
     # `"openai"` is the opt-in fallback (both NVIDIA NIM models this app was originally pinned to
     # are end-of-life, 410 Gone, 2026-08-25/26; PRD §7.2 v1.6 amendment). `"nvidia"` stays
     # selectable as a back-compat/future-re-enable branch (a 2048-dim NVIDIA embedding model
-    # exists but
-    # would need a migration + full corpus re-embed — deliberately deferred,
-    # not ruled out).
+    # exists but would need a migration + full corpus re-embed — deliberately deferred, not
+    # ruled out).
     llm_provider: Literal["openai", "nvidia", "anthropic"] = "anthropic"
 
     # Output-token cap sent by the Anthropic chat/agent/judge adapters (env LLM_MAX_TOKENS).
@@ -364,7 +365,7 @@ class Settings(BaseSettings):
         if "similarity_threshold" not in explicit and self.embedding_provider == "local":
             self.similarity_threshold = _LOCAL_DEFAULT_SIMILARITY_THRESHOLD
         if "chat_model" not in explicit and self.llm_provider == "anthropic":
-            self.chat_model = _ANTHROPIC_DEFAULT_MODEL
+            self.chat_model = _ANTHROPIC_DEFAULT_CHAT_MODEL
         if "judge_model" not in explicit and self.effective_judge_provider == "anthropic":
             self.judge_model = _ANTHROPIC_DEFAULT_JUDGE_MODEL
         self.model_fields_set.difference_update(

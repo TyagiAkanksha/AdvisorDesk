@@ -554,6 +554,9 @@ def test_run_from_cli_builds_the_judge_from_judge_model_and_forwards_it_as_metri
     `model="gpt-4o"` inside `OpenAIJudge.from_settings`, which discriminates nothing. A sentinel
     proves the value actually flows from `settings.judge_model` through to the built judge.
     """
+    # Pin the OpenAI stack: keeps the OpenAI judge path and never loads the real bge model.
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "openai")
     monkeypatch.setenv("JUDGE_MODEL", "judge-sentinel")
     captured: dict[str, object] = {}
 

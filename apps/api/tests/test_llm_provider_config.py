@@ -67,7 +67,7 @@ def clean_llm_env(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
 
 
-# ---- llm_provider: new field, defaults to "openai" ----------------------------------------------
+# ---- llm_provider: new field, defaults to "anthropic" (v1.9) ----------------------------
 
 
 def test_llm_provider_defaults_to_anthropic(clean_llm_env: None) -> None:
@@ -188,11 +188,12 @@ def test_llm_api_key_is_boot_safe_when_the_selected_providers_key_is_empty(
     assert settings.llm_api_key.get_secret_value() == ""
 
 
-# ---- Defaults flip to the OpenAI values (controller-verified live) ------------------------------
+# ---- OpenAI values under an explicit `llm_provider="openai"` (controller-verified live) ----
 
 
 def test_openai_provider_values_are_the_openai_ones(clean_llm_env: None) -> None:
-    """Task-14 design pin #1: `Settings()`'s previously-NVIDIA defaults now point at OpenAI —
+    """Task-14 design pin #1: under an explicit `llm_provider="openai"` the previously-NVIDIA
+    field defaults point at OpenAI —
     controller-verified live: `text-embedding-3-small` with `dimensions=1024` returns exactly
     1024-dim vectors (drop-in for the existing `chunks.embedding vector(1024)` column, no
     migration) and `gpt-4o-mini` responds and supports tool-calling (the admin agent needs it).

@@ -5,9 +5,9 @@ build the engine + session factory, call `create_app(...)`, expose `app`.
 It's also the only place that requires `DATABASE_URL` and `SESSION_SECRET`
 to be non-empty, unconditionally, and `GOOGLE_CLIENT_ID`/
 `GOOGLE_CLIENT_SECRET`/`GOOGLE_REDIRECT_URI`/`ADMIN_EMAILS`/the ACTIVE
-`llm_provider`'s API key (`settings.llm_api_key` — `OPENAI_API_KEY` under the
-default `llm_provider="openai"`, `NVIDIA_API_KEY` under
-`llm_provider="nvidia"`) to be non-empty outside dev (phase-2 task-01 review
+`llm_provider`'s API key (`settings.llm_api_key` — `ANTHROPIC_API_KEY` under the
+default `llm_provider="anthropic"`, `OPENAI_API_KEY` under `llm_provider="openai"`,
+`NVIDIA_API_KEY` under `llm_provider="nvidia"`) to be non-empty outside dev (phase-2 task-01 review
 round 1, finding I1; narrowed in review round 2 — see below; `ADMIN_EMAILS`
 added by the phase-2 final review, finding C-6; the LLM key guard added by
 phase-3 task-02, made provider-aware by task 6R-15 — see below — same
@@ -148,16 +148,18 @@ if not settings.is_dev:
     # 6R-15 (6R-14 review): made provider-aware — this validates the ACTIVE
     # `llm_provider`'s key (`settings.llm_api_key`), not `NVIDIA_API_KEY`
     # unconditionally, so a production env that has dropped the now-unused
-    # NVIDIA placeholder (default provider is `openai`, task 6R-14) still
-    # boots cleanly, while a genuinely missing key for whichever provider IS
-    # active still fails fast, named correctly in the error. Dev-exempt for
+    # NVIDIA placeholder (the default provider has been `anthropic` since v1.9;
+    # it was `openai` from task 6R-14 until then) still boots cleanly, while a
+    # genuinely missing key for whichever provider IS active still fails fast,
+    # named correctly in the error. Dev-exempt for
     # the same reason as the three GOOGLE_* guards: the offline dev path
-    # (`cp .env.example .env`, which ships both provider keys blank) must
-    # still boot; publishing/chat/agent calls just won't work until one is
-    # set (`OpenAICompatibleEmbedder`/`OpenAICompatibleChatLLM`/
-    # `OpenAICompatibleAgentLLM`'s `from_settings` all tolerate the empty
-    # value at construction time — see their docstrings — so this is purely
-    # a request-time failure, not a boot-time one, when left unset in dev).
+    # (`cp .env.example .env`, which ships `ANTHROPIC_API_KEY` blank) must
+    # still boot; chat/agent calls just won't work until it is set (the
+    # Anthropic and OpenAI-compatible clients' `from_settings` all tolerate
+    # the empty value at construction time — see their docstrings — so this
+    # is purely a request-time failure, not a boot-time one, when left unset
+    # in dev). The default `local` embedder needs no key but does load its
+    # model at boot.
     # Provider-aware (active LLM key + active embedding key) via `app.boot_checks`.
     _key_errors = missing_api_key_errors(settings)
     if _key_errors:

@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import os
 import secrets
+import sys
+import types
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -45,6 +47,35 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     for item in items:
         if _DB_FIXTURE_NAMES.intersection(getattr(item, "fixturenames", ())):
             item.add_marker(skip_no_db)
+
+
+class _BlockedTextEmbedding:
+    """Stand-in for `fastembed.TextEmbedding` that fails loudly instead of loading a model."""
+
+    def __init__(self, *_args: object, **_kwargs: object) -> None:
+        raise RuntimeError(
+            "A test tried to load the real fastembed model (a ~100 MB download on a fresh runner). "
+            "Pin EMBEDDING_PROVIDER=openai (or SIMILARITY_THRESHOLD etc.), inject a stub "
+            "`fastembed` via monkeypatch.setitem(sys.modules, ...), or opt in explicitly with "
+            "@pytest.mark.real_fastembed."
+        )
+
+
+@pytest.fixture(autouse=True)
+def _block_real_fastembed(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make constructing the real bge-small model inside the suite raise a clear error.
+
+    `EMBEDDING_PROVIDER` now defaults to `local`, so any test that builds an embedder from bare
+    `Settings()` would otherwise download/load the real ONNX model (it passes only on a warm
+    cache). Mirrors `tests/test_main_guard.py`'s intent. Tests that stub fastembed override this
+    entry with their own `monkeypatch.setitem(sys.modules, "fastembed", ...)`; a test that truly
+    needs the real model opts in with `@pytest.mark.real_fastembed`.
+    """
+    if request.node.get_closest_marker("real_fastembed"):
+        return
+    guard = types.ModuleType("fastembed")
+    guard.TextEmbedding = _BlockedTextEmbedding  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "fastembed", guard)
 
 
 def _require_database_url() -> str:

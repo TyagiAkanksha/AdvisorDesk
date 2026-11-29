@@ -13,8 +13,8 @@ a file in this repo.
 
 | Variable | Secret? | Production value / source |
 |---|---|---|
-| `OPENAI_API_KEY` | N — fallback only | Your OpenAI API key — platform.openai.com → API keys. Not needed under the defaults (`anthropic` + `local`). Required only when `LLM_PROVIDER` or `EMBEDDING_PROVIDER` is `openai` (and for the eval judge when `JUDGE_PROVIDER=openai`) — those calls fail without it. |
-| `ANTHROPIC_API_KEY` | **Y** | Anthropic API key (`CLAUDE_API_KEY` is accepted as an alias). Required under the default `LLM_PROVIDER=anthropic` (and for an Anthropic eval judge); SSM param `/advisordesk/ANTHROPIC_API_KEY`. Embeddings are chosen independently by `EMBEDDING_PROVIDER`; with `EMBEDDING_PROVIDER=local` no OpenAI key is needed. |
+| `OPENAI_API_KEY` | **Y** — fallback only | Your OpenAI API key — platform.openai.com → API keys. The app does not need it under the defaults (`anthropic` + `local`); it is required only when `LLM_PROVIDER` or `EMBEDDING_PROVIDER` is `openai` (and for the eval judge when `JUDGE_PROVIDER=openai`) — those calls fail without it. **Keep SSM param `/advisordesk/OPENAI_API_KEY` (and `/advisordesk/NVIDIA_API_KEY`):** `infra/deploy/prod/fetch-secrets.sh` still hard-requires both under `set -euo pipefail` (`:12`), so deleting either breaks the deploy script until that synced script is made provider-aware (separate infra task; tracked in `SUGGESTIONS.md`). |
+| `ANTHROPIC_API_KEY` | **Y** | Anthropic API key (`CLAUDE_API_KEY` is accepted as an alias). Required under the default `LLM_PROVIDER=anthropic` (and for an Anthropic eval judge); SSM param `/advisordesk/ANTHROPIC_API_KEY`. Caveat: `fetch-secrets.sh` treats this param as OPTIONAL (`:17-27`) and skips it silently if absent, so a missing key is only caught when the API's boot guard fails in production. Embeddings are chosen independently by `EMBEDDING_PROVIDER`; with `EMBEDDING_PROVIDER=local` no OpenAI key is needed. |
 | `NVIDIA_API_KEY` | N — legacy/optional | Your NVIDIA NIM API key — build.nvidia.com → API Keys. Only needed if `LLM_PROVIDER` is explicitly set to `nvidia` (back-compat/future-re-enable branch); not used in the current deployed configuration. |
 | `DATABASE_URL` | **Y** | Supabase pooler connection string — Supabase dashboard → your project (`qfsknrtxibdtjyxxeykv`) → Connect → "Connection string" (pooled/session mode is recommended for a serverless-style container workload). |
 | `GOOGLE_CLIENT_ID` | N (not marked secret in code — see note below) | Google Cloud Console → APIs & Services → Credentials → your OAuth 2.0 Client ID. |
@@ -26,7 +26,7 @@ a file in this repo.
 | `LLM_EFFORT` | N | `low` (default — Claude effort sent as `output_config.effort`; one of `low`, `medium`, `high`, `xhigh`, `max`). |
 | `JUDGE_PROVIDER` | N | Offline eval judge only (not read at API boot). Unset = follow `LLM_PROVIDER`; `JUDGE_MODEL` unset defaults to `claude-sonnet-5-5` under an Anthropic judge (stronger than the `claude-haiku-5-5` answerer, DESIGN D7) and to `gpt-5.4` under OpenAI; `openai` + `JUDGE_MODEL=gpt-5.4` keeps eval scores comparable to the recorded baselines while chat/agent run on Claude. |
 | `LLM_BASE_URL` | N | `https://api.openai.com/v1` (code default, OpenAI fallback only; commented out in `.env.example`, ignored under `anthropic` — the NVIDIA equivalent, `https://integrate.api.nvidia.com/v1`, only applies when `LLM_PROVIDER=nvidia`). |
-| `EMBEDDING_PROVIDER` | N | `local` (default since v1.9), `openai` or `nvidia` (opt-in fallback; switching requires a re-embed). Prod runs `EMBEDDING_PROVIDER=local` since 2026-11-16 (pinned in `docker-compose.yml`): in-process `BAAI/bge-small-en-v1.5`, no embedding key needed, so `OPENAI_API_KEY` is no longer required at boot under `LLM_PROVIDER=anthropic`. Pair with `SIMILARITY_THRESHOLD=0.65`. |
+| `EMBEDDING_PROVIDER` | N | `local` (default since v1.9), `openai` or `nvidia` (opt-in fallback; switching requires a re-embed). Prod runs `EMBEDDING_PROVIDER=local` since 2026-11-16 (pinned in `docker-compose.yml`): in-process `BAAI/bge-small-en-v1.5`, no embedding key needed, so `OPENAI_API_KEY` is no longer required at boot under `LLM_PROVIDER=anthropic`. No need to set `SIMILARITY_THRESHOLD`: `0.65` is the local default (prod also pins it explicitly in `docker-compose.yml`). |
 | `LOCAL_EMBEDDING_MODEL` | N | `BAAI/bge-small-en-v1.5` (only read when `EMBEDDING_PROVIDER=local`). |
 | `LOCAL_EMBEDDING_QUERY_PREFIX` | N | `Represent this sentence for searching relevant passages: ` (applied to queries only). |
 | `LOCAL_EMBEDDING_CACHE_DIR` | N | Model cache dir; the image sets `/app/.fastembed-cache` (model baked at build). |
@@ -36,7 +36,7 @@ a file in this repo.
 | `EMBEDDING_DIMENSIONS` | N | `1024` (`.env.example` default — must match the `chunks.embedding` column width, migration `0002`; unchanged by the OpenAI switch since `text-embedding-3-small` is requested at 1024 dims). |
 | `EMBEDDING_TIMEOUT_SECONDS` | N | `30.0` (`.env.example` default). |
 | `EMBEDDING_MAX_RETRIES` | N | `2` (`.env.example` default). |
-| `CHAT_MODEL` | N | Unset by default: `claude-haiku-5-5` under `LLM_PROVIDER=anthropic`, `gpt-5.4-mini` under `openai`. Never leave a gpt-* value set under anthropic (fails at boot); `gpt-4o-mini` is the commented OpenAI-fallback example in `.env.example`. |
+| `CHAT_MODEL` | N | Unset by default: `claude-haiku-5-5` under `LLM_PROVIDER=anthropic`, `gpt-5.4-mini` under `openai`. Never leave a gpt-* value set under anthropic (fails at boot); `gpt-5.4-mini` is the commented OpenAI-fallback example in `.env.example`. |
 | `GOOGLE_REDIRECT_URI` | N — **pinned** | `https://api.advisordesk.tyagiakanksha.com/api/v1/auth/callback` — must ALSO be registered as an authorized redirect URI on the same Google OAuth client (Google Cloud Console → Credentials → your client → "Authorized redirect URIs"). |
 | `ENVIRONMENT` | N — **pinned** | `production` (see the Secure-cookie note below — this is what turns it on). |
 | `ADMIN_APP_URL` | N — **pinned** | `https://admin.advisordesk.tyagiakanksha.com` |
@@ -57,7 +57,8 @@ Prod runs `LLM_PROVIDER=anthropic` since 2026-11-16 (owner decision; deploy `dde
 `claude-haiku-5-5`, embeddings local since the same day). What the switch consists of: set
 `LLM_PROVIDER=anthropic` (pinned in `docker-compose.yml`, which overrides the box `.env`, so edit
 that line), `ANTHROPIC_API_KEY` (or `CLAUDE_API_KEY`) in the box `.env`. `CHAT_MODEL`/`JUDGE_MODEL` are now
-OPTIONAL under `LLM_PROVIDER=anthropic` (default `claude-haiku-5-5`; the judge default follows
+OPTIONAL under `LLM_PROVIDER=anthropic` (chat default `claude-haiku-5-5`; an unset judge defaults to
+`claude-sonnet-5-5` under an Anthropic judge, stronger than the answerer per DESIGN D7, and follows
 `JUDGE_PROVIDER`); an explicit mismatched name (e.g. a leftover `gpt-*`) fails at boot. Embeddings are
 independent (`EMBEDDING_PROVIDER`; prod is `local`, so `OPENAI_API_KEY` is not required at boot; keep it only for `EMBEDDING_PROVIDER=openai` or an OpenAI judge). Haiku 5.5 rejects `temperature`; the code
 omits it. Rollback: `LLM_PROVIDER=openai` and restore the previous `CHAT_MODEL`/`JUDGE_MODEL`

@@ -1,7 +1,7 @@
 # AdvisorDesk — Product Requirements Document (PRD)
 
 **AI-Powered Advisory Content Platform**
-Version 1.8 · Owner: Akanksha Tyagi
+Version 1.9 (2026-11-28) · Owner: Akanksha Tyagi
 Status: Approved for implementation · Scope: full production-quality build
 
 > **Purpose:** a complete, self-contained spec that an implementing agent can execute end-to-end with zero outside context. All decisions from the pre-implementation review are merged inline — no companion documents are required.
@@ -319,7 +319,7 @@ All tools read and write non-deleted rows only (§4.1) — a `content_id` addres
 3. **Retrieval:** embed the user query → nearest neighbors over `chunks` via the HNSW index → top 6 → threshold filter.
    **Similarity convention (implementation trap — read carefully):** pgvector's `<=>` operator returns cosine **distance**. Define once in the retrieval module: `similarity = 1 - (embedding <=> query_embedding)`. Apply `SIMILARITY_THRESHOLD` (default `0.5` for OpenAI/NVIDIA embeddings since the 2026-09-06 OpenAI provider switch, `0.65` when `EMBEDDING_PROVIDER=local` — similarity scales differ per model — see §14; env-configurable) to that **similarity** value — chunks below it are dropped. A unit test pins this conversion (§9). The default is model-dependent: it was `0.35` under the original NVIDIA `nv-embedqa-e5-v5` model, retuned to `0.5` for `text-embedding-3-small` after measuring the eval set's answerable/unanswerable similarity distributions (answerable 0.645–0.806, unanswerable 0.356–0.403). A provider or embedding-model change should re-measure and re-tune this value.
 4. **Retrieval outcome recording:** when persisting the assistant message, set `top_similarity` to the best similarity observed (null if the index returned nothing) and `retrieval_found = false` iff no chunk cleared the threshold.
-5. **Answer synthesis:** config-driven provider `LLM_PROVIDER` (v1.6; default `anthropic` since v1.9: `claude-haiku-5-5` via the official SDK). Opt-in fallback **`openai`**: `gpt-4o-mini` (controller-verified live — responds, supports tool-calling for the admin agent) over OpenAI's chat-completions API. Back-compat branch **`nvidia`**: the NVIDIA-hosted instruct model pinned in the phase-4 plan (`meta/llama-3.1-8b-instruct`) — **EOL'd 2026-08-26 (410 Gone)**. `CHAT_MODEL` env-configurable either way; the chat-completions wire shape carries no provider-specific parameters, so it is identical for both branches. System prompt (verbatim intent, wording adjustable):
+5. **Answer synthesis:** config-driven provider `LLM_PROVIDER` (v1.6; default `anthropic` since v1.9: `claude-haiku-5-5` via the official SDK). Opt-in fallback **`openai`**: `gpt-5.4-mini` (the code's fallback default; originally `gpt-4o-mini`, controller-verified live — responds, supports tool-calling for the admin agent) over OpenAI's chat-completions API. Back-compat branch **`nvidia`**: the NVIDIA-hosted instruct model pinned in the phase-4 plan (`meta/llama-3.1-8b-instruct`) — **EOL'd 2026-08-26 (410 Gone)**. `CHAT_MODEL` env-configurable either way; the chat-completions wire shape carries no provider-specific parameters, so it is identical for both branches. System prompt (verbatim intent, wording adjustable):
    - Answer ONLY from the provided context chunks.
    - Cite with bracketed numbers [1], [2] mapping to the provided sources.
    - If the context does not contain the answer: reply that no published guidance covers this, suggest asking the advisory team, and DO NOT answer from general knowledge. The client renders a refusal without a Sources list, even when retrieval returned a near-miss chunk.
@@ -403,7 +403,7 @@ Definition of done: a stranger can follow the README, run the demo script end to
 
 | # | Decision | Default chosen | Alternatives |
 |---|---|---|---|
-| 1 | LLM/embedding models (v1.6) | Config-driven via `LLM_PROVIDER` (task 6R-14, both v1.5 NVIDIA NIM models EOL'd 2026-08-25/26): default (v1.9) **Claude** `claude-haiku-5-5` chat/agent + `claude-sonnet-5-5` judge + local `bge-small-en-v1.5` embeddings (384d zero-padded to 1024); opt-in fallback `LLM_PROVIDER=openai`: `gpt-4o-mini` + `text-embedding-3-small` (1024d) | `LLM_PROVIDER=nvidia`: NVIDIA NIM via OpenAI-compatible API, `nvidia/nv-embedqa-e5-v5` embeddings (1024d) + `meta/llama-3.1-8b-instruct` chat (v1.5 default — both EOL'd, back-compat only) |
+| 1 | LLM/embedding models (v1.6) | Config-driven via `LLM_PROVIDER` (task 6R-14, both v1.5 NVIDIA NIM models EOL'd 2026-08-25/26): default (v1.9) **Claude** `claude-haiku-5-5` chat/agent + `claude-sonnet-5-5` judge + local `bge-small-en-v1.5` embeddings (384d zero-padded to 1024); opt-in fallback `LLM_PROVIDER=openai`: `gpt-5.4-mini` + `text-embedding-3-small` (1024d) | `LLM_PROVIDER=nvidia`: NVIDIA NIM via OpenAI-compatible API, `nvidia/nv-embedqa-e5-v5` embeddings (1024d) + `meta/llama-3.1-8b-instruct` chat (v1.5 default — both EOL'd, back-compat only) |
 | 2 | Repo structure | Single monorepo | Split repos per app |
 | 3 | Client app auth | Public, anonymous sessions | Add optional Google login for clients |
 | 4 | Admin access control | Email allowlist via env var (`ADMIN_EMAILS`) | Open login for local development only |

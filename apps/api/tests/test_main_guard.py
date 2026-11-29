@@ -6,8 +6,9 @@ not-`is_dev` list in phase-3 task-02, made provider-aware by task 6R-15).
 unconditionally require `DATABASE_URL`/`SESSION_SECRET` to be non-empty, and
 additionally require `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`/
 `GOOGLE_REDIRECT_URI`/`ADMIN_EMAILS`/the ACTIVE `llm_provider`'s API key
-(`settings.llm_api_key` — `OPENAI_API_KEY` under the default
-`llm_provider="openai"`, `NVIDIA_API_KEY` under `llm_provider="nvidia"`) to
+(`settings.llm_api_key` — `ANTHROPIC_API_KEY` under the default
+`llm_provider="anthropic"`, `OPENAI_API_KEY` under `llm_provider="openai"`,
+`NVIDIA_API_KEY` under `llm_provider="nvidia"`) to
 be non-empty whenever `not settings.is_dev` (i.e. `ENVIRONMENT=production`),
 before wiring a real engine + OAuth client + embedding pipeline.
 `Settings()`/`create_app()` themselves stay zero-env-var constructible
@@ -64,11 +65,11 @@ _VALID_ENV = {
     "ADMIN_EMAILS": "admin@example.com",
     # Task 6R-15 (6R-14 review): the guard now validates the ACTIVE
     # `llm_provider`'s key, not `NVIDIA_API_KEY` unconditionally.
-    # `llm_provider` defaults to `"openai"` (task 6R-14) so the baseline
-    # pins that default explicitly and sets its active credential,
-    # `OPENAI_API_KEY` — deliberately NOT `NVIDIA_API_KEY`: a clean
-    # production boot under the default provider must never require the
-    # inactive NVIDIA key (see
+    # `llm_provider` defaults to `"anthropic"` now (claude-default wave; it was
+    # `"openai"` at task 6R-14), so the baseline pins the OpenAI FALLBACK
+    # explicitly and sets its active credential, `OPENAI_API_KEY` —
+    # deliberately NOT `NVIDIA_API_KEY`: a clean production boot under the
+    # selected provider must never require the inactive NVIDIA key (see
     # `test_main_imports_cleanly_when_all_required_vars_are_set` below).
     "LLM_PROVIDER": "openai",
     "OPENAI_API_KEY": "test-openai-api-key",
@@ -167,7 +168,7 @@ def test_main_imports_cleanly_when_all_required_vars_are_set(
 
     Task 6R-15's deploy-safety pin: `_VALID_ENV`'s baseline never sets
     `NVIDIA_API_KEY` at all, so this also proves a clean production boot
-    under the default `llm_provider="openai"` never needs the inactive
+    under the explicit `llm_provider="openai"` fallback never needs the inactive
     NVIDIA key present — matching a real deployment that has dropped it
     from the env entirely.
     """
@@ -187,7 +188,7 @@ def test_main_imports_cleanly_in_dev_with_only_database_url_and_session_secret_s
     local-db path (`cp .env.example .env`, set `DATABASE_URL`,
     `docker compose --profile local-db up`), which round 1's unconditional
     five-guard policy broke by crash-looping the api container.
-    `.env.example` ships `LLM_PROVIDER=openai` with `OPENAI_API_KEY`/
+    `.env.example` once shipped `LLM_PROVIDER=openai` with `OPENAI_API_KEY`/
     `NVIDIA_API_KEY` both blank, so this also pins task 6R-15's
     provider-aware guard alongside phase-3 task-02's real embedder-client
     boot-safety fix (`app.rag.embeddings`'s `from_settings` constructor):
@@ -259,7 +260,8 @@ def test_openai_api_key_guard_raises_in_production_when_blank(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """`OPENAI_API_KEY`, blanked alone, fails `app.main` import under production
-    (`llm_provider` defaults to `"openai"` — this is the active provider's key).
+    (under the explicit `llm_provider="openai"` the baseline pins — this is the active
+    provider's key).
 
     A missing `OPENAI_API_KEY` under the default provider boots cleanly
     today but every publish/chat/agent call fails at the first real
@@ -296,8 +298,8 @@ def test_openai_api_key_guard_does_not_raise_in_development_when_blank(
 def test_inactive_nvidia_api_key_does_not_raise_in_production_under_openai_provider(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Under `llm_provider="openai"` (the default), a blank/absent `NVIDIA_API_KEY` must NOT
-    raise in production.
+    """Under `llm_provider="openai"` (the explicit baseline), a blank/absent `NVIDIA_API_KEY`
+    must NOT raise in production.
 
     This is the exact deploy-safety property task 6R-15 fixes: before this
     fix, dropping the now-unused `NVIDIA_API_KEY` placeholder from a

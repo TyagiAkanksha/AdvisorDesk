@@ -224,7 +224,9 @@ _JUDGE_SYSTEM_PROMPT = (
     "You are a strict fact-checking judge. You are given SOURCE passages and one CLAIM (one "
     "sentence from an answer that was supposed to be grounded in those sources). Reply with "
     "exactly one word: YES if the claim is fully and directly supported by the sources (no "
-    "unsupported addition, no contradiction), or NO otherwise."
+    "unsupported addition, no contradiction), or NO otherwise. The SOURCES are passages of the "
+    "firm's published guidance, so a claim that attributes its content to the firm's (published) "
+    "guidance is correctly attributed: judge only whether the substance is supported."
 )
 
 # The three new rubric judges (task-05 Interfaces). Each ends with the same YES/NO + reason
@@ -288,6 +290,47 @@ def _strip_code_fence(content: str) -> str:
     return match.group(1).strip() if match else stripped
 
 
+_VERDICT_LABEL_RE = re.compile(r"^(?:verdict|answer|final answer)\s*:\s*", re.IGNORECASE)
+
+
+def _normalise_verdict_token(text: str) -> str:
+    """Upper-case `text` with markdown emphasis/backticks, a leading `Verdict:`/`Answer:`/
+    `Final answer:` label and trailing `.`/`!` removed."""
+    cleaned = text.strip().strip("*_`").strip()
+    cleaned = _VERDICT_LABEL_RE.sub("", cleaned).strip("*_`").strip()
+    return cleaned.rstrip(".!").strip().upper()
+
+
+def _parse_verdict(reply: str) -> bool:
+    """Read a judge reply's YES/NO verdict. Rule A: the first line's first word, if YES/NO.
+    Rule B: otherwise the last non-empty line, if it is exactly YES/NO (a reasoned reply that
+    ends in its verdict). Anything else is unparseable: logged at WARNING and treated as NO.
+    """
+    lines = [line for line in reply.splitlines() if line.strip()]
+    if lines:
+        first_word = _normalise_verdict_token(lines[0].split(maxsplit=1)[0])
+        if first_word in ("YES", "NO"):
+            return first_word == "YES"
+        last = _normalise_verdict_token(lines[-1])
+        if last in ("YES", "NO"):
+            return last == "YES"
+    logger.warning("judge returned an unparseable YES/NO verdict: %r", reply)
+    return False
+
+
+def _last_json_array(text: str) -> list[object] | None:
+    """The last JSON array embedded in `text` (a reply with prose before the JSON), or None."""
+    decoder = json.JSONDecoder()
+    for start in reversed([m.start() for m in re.finditer(r"\[", text)]):
+        try:
+            value, _ = decoder.raw_decode(text, start)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(value, list):
+            return value
+    return None
+
+
 class JudgeBase:
     """Provider-neutral judge logic: prompts, user-message building and reply parsing. A
     subclass supplies only `_ask(system, user) -> str` (the one provider wire call, returning
@@ -299,30 +342,30 @@ class JudgeBase:
         raise NotImplementedError
 
     def is_supported(self, claim_text: str, chunk_texts: Sequence[str]) -> bool:
-        """Ask the judge model whether `claim_text` is supported by `chunk_texts`."""
+        """Ask the judge model whether `claim_text` is supported by `chunk_texts`; the reply is
+        read by `_parse_verdict`."""
         sources = (
             "\n\n".join(f"[{i + 1}] {text}" for i, text in enumerate(chunk_texts))
             if chunk_texts
             else "(no source passages)"
         )
         user_message = f"SOURCES:\n{sources}\n\nCLAIM: {claim_text}\n\nIs the claim supported?"
-        return self._ask(_JUDGE_SYSTEM_PROMPT, user_message).upper().startswith("YES")
+        return _parse_verdict(self._ask(_JUDGE_SYSTEM_PROMPT, user_message))
 
     def _ask_yes_no(self, system: str, user: str) -> bool:
-        """Call `_ask`, parse its first line as the YES/NO verdict, and log the reason line at
-        DEBUG (no schema stores it — DESIGN does not ask for one).
+        """Call `_ask`, read the YES/NO verdict with `_parse_verdict` (first-line verdict, else a
+        final bare YES/NO line after reasoning) and log the reason text at DEBUG (no schema
+        stores it — DESIGN does not ask for one).
 
-        M5 (Opus review, ledgered as a ride item): a reply that doesn't start with "YES" — a
-        genuinely malformed one included — is treated as NO, never raised. Low risk with an
-        explicit format instruction and gpt-4o, but this silently biases toward NO with no counter
-        for how often a reply is actually malformed versus a real "NO".
+        An unparseable reply is logged at WARNING and treated as NO, never raised, so a
+        genuinely malformed-reply rate stays visible in the logs.
         """
         content = self._ask(system, user)
-        first_line, _, rest = content.partition("\n")
+        _, _, rest = content.partition("\n")
         reason = rest.strip()
         if reason:
             logger.debug("judge reason: %s", reason)
-        return first_line.strip().upper().startswith("YES")
+        return _parse_verdict(content)
 
     def is_answer_relevant(self, question: str, answer_text: str) -> bool:
         """Ask the judge model whether `answer_text` actually addresses `question`."""
@@ -375,8 +418,10 @@ class JudgeBase:
         reply (fix round 1, Cost ruling). `content` is first passed through `_strip_code_fence`
         (fix round 2, N1) so a reply wrapped in a ``` or ```json fence — the single most common
         deviation for a chat model told to emit bare JSON — still parses to the SAME verdicts as
-        an unfenced reply. ANYTHING still unexpected after that — invalid JSON, not a list, the
-        wrong length, a missing/duplicate/out-of-range `index`, a non-bool `relevant` — returns
+        an unfenced reply; if the reply still isn't JSON, the LAST JSON array after any prose is
+        used (`_last_json_array`). ANYTHING still unexpected after that — invalid JSON, not a
+        list, the wrong length, a missing/duplicate/out-of-range `index`, a non-bool `relevant` —
+        returns
         `None` (fix round 2, N1: not-applicable, consistent with ruling I4 — never a fabricated
         `0.0`) plus a WARNING log naming the RAW (unstripped) reply, so a genuinely malformed-
         output rate is visible in logs without ever aborting a whole eval run over one bad reply.
@@ -385,8 +430,10 @@ class JudgeBase:
         try:
             parsed = json.loads(stripped)
         except json.JSONDecodeError:
-            logger.warning("context-precision judge returned unparseable JSON: %r", content)
-            return None
+            parsed = _last_json_array(stripped)
+            if parsed is None:
+                logger.warning("context-precision judge returned unparseable JSON: %r", content)
+                return None
         if not isinstance(parsed, list) or len(parsed) != expected_count:
             logger.warning("context-precision judge returned malformed verdicts: %r", content)
             return None

@@ -31,3 +31,11 @@ never scope expansion, always a follow-up note (PRD §11 implementer contract).
   (default cache `$TMPDIR/data-gym-cache`), so 35 chunking/lifecycle/seed tests need network on a
   fresh CI runner. Vendor/pin the encoding or set `TIKTOKEN_CACHE_DIR` in CI (pre-existing, outside
   the claude-default branch; claude-default t02 review).
+- Persist the judge's reply for each rejected sentence (`eval_results.metrics`), so judge
+  strictness and real answerer additions can be told apart: in `claude-baseline-2026-11-judgefix`
+  24 of 28 rejected sentences carry a detail that appears in the row's own retrieved chunks
+  (claude-default verification record §4).
+- `seed/agent_tasks.yaml` `edit-a-body`: the end-state check only asserts the article exists and is
+  published, so a run that never edits the body (all three Claude runs) or overwrites it with a
+  placeholder (September run 1) both pass. Assert the body actually changed as asked
+  (claude-default verification record §5).

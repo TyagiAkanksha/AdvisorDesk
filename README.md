@@ -280,28 +280,31 @@ pnpm -C apps/client test
 
 PRD §9.1's four metrics, **measured on the local seeded stack with the v1.9 defaults**: Claude
 (`claude-haiku-5-5` answerer, `claude-sonnet-5-5` judge) and local `BAAI/bge-small-en-v1.5`
-embeddings at `SIMILARITY_THRESHOLD=0.65`, on 2026-11-29, each family in its own freshly seeded
-database (committed record: `docs/plans/claude-default/verification-record.md`). The OpenAI-stack
+embeddings at `SIMILARITY_THRESHOLD=0.65`, on 2026-11-29 (UTC), groundedness in one freshly seeded
+database and the agent suite in a fresh database per run (committed record:
+`docs/plans/claude-default/verification-record.md`). The OpenAI-stack
 numbers they replace (`rebaseline-2026-09`: `gpt-5.4-mini` answerer / `gpt-5.4` judge,
 `text-embedding-3-small`, threshold 0.5; `docs/plans/phase-9-eval-data-loop/verification-record.md`)
 stay in the right-hand column for reference. The two columns are **not directly comparable**: the
-answerer, the judge, the embedder, the judge's prompt and parser, and the corpus text all changed.
+answerer, the judge, the embedder and its similarity threshold, the judge's prompt and parser, and
+the corpus text all changed.
 
-| Metric | Claude + local embeddings (2026-11-29) | OpenAI stack (2026-09, retired) |
+| Metric | Claude + local embeddings (2026-11-29 UTC) | OpenAI stack (2026-09, retired) |
 |---|---|---|
 | Seeded documents (content) | 37 total (33 published + 4 drafts) | same |
 | Seeded chunks | 228 | 228 |
 | MCP tools | 14 (8 core + `report_content_gaps`, `report_weak_queries`, and the four proposal tools `propose_content_fix`/`list_proposals`/`accept_proposal`/`reject_proposal`) | same |
 | Groundedness | 75.3% ± 8.1 fully supported over 3 runs (label `claude-baseline-2026-11-judgefix`); refusals 18/18 correct | 93.0% ± 1.6 (label `rebaseline-2026-09`); refusals 18/18 correct |
-| Agent suite baseline | 100.0% ± 0 over 3 fresh-DB runs (10/10 each) | 83.3% ± 10.0 (9/10, 8/10, 8/10; see that record's §9a) |
+| Agent suite baseline | 100.0% ± 0 over 3 fresh-DB runs (10/10 each; `edit-a-body` passes on its end-state check although the agent declined the edit in every run, see the record's §5) | 83.3% ± 10.0 (9/10, 8/10, 8/10; see that record's §9a) |
 | First-token latency, `/public/chat` | not re-measured | p50 = 717 ms, p95 = 1602 ms (n=30, nearest-rank; phase 7, `gpt-4o-mini`) |
 
 **Claude groundedness, briefly.** The judge first scored the Claude answers at 21.0% ± 8.1 because
-the eval read a reasoned verdict ("…so the claim is supported.\n\nYES") as NO and did not know the
-sources are the firm's guidance; with that fixed in this release, 75.3% ± 8.1, 0 regressions and 38
-improvements. Most remaining failures are small, usually correct details the answerer adds beyond
-the sources (a real signal), plus partial refusals scored as claims and retrieval misses on
-multi-source questions — see the verification record, §3–§4.
+the eval read a reasoned verdict ("…so I judge the claim supported.\n\nYES") as NO and did not know
+the sources are the firm's guidance; with that fixed in this release, 75.3% ± 8.1, 0 regressions and
+38 improvements. Of the 50 remaining failures over 3 runs, 28 are sentences the judge rejected. For
+most of these the detail is in the retrieved sources, so judge strictness and real answerer additions
+are not yet separated. The other 22 are 6 partial refusals scored as claims, 13 retrieval misses and
+3 threshold refusals — see the verification record, §3–§4.
 
 **Groundedness note (updated 2026-09, phase 9):** the previously published 58.8% was a single,
 unpersisted run measured while the answerer still ran at `temperature=1.0` (fixed 2026-09-11) and

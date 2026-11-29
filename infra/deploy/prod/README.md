@@ -69,6 +69,11 @@ to match — so at any point in time this file names exactly what's running.
   `Caddyfile` today; task-05 (`task-05-security-headers.md`) shipped and was reviewed APPROVED.
   This item previously lingered in the "Staged follow-up" list below after it had already
   shipped — removed from there as of this pass (p7 review finding M-1).
+  **Correction (2026-11-29):** "live … today" was not true on the box. The box still ran the
+  pre-headers `Caddyfile` (`d091e11`), and `fetch-secrets.sh` predated the optional
+  `ANTHROPIC_API_KEY` fetch (`de634ab`; the key had been hand-added to `.env`, so re-running the
+  old script would have dropped it). The `fb668c1` deploy applied both committed versions
+  (Caddyfile validated, then `caddy reload`), and the live headers were verified on all three hosts.
 - **OpenAI provider switch** (6R-14) — DONE. `docker-compose.yml`'s `api` service sets
   `LLM_PROVIDER=openai`, `LLM_BASE_URL=https://api.openai.com/v1`, `EMBEDDING_DIMENSIONS="1024"`,
   `SIMILARITY_THRESHOLD="0.5"` (superseded 2026-11-16, see below); `fetch-secrets.sh` fetches

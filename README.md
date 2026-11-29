@@ -32,10 +32,9 @@ reboot). Any rows previously embedded with OpenAI's `text-embedding-3-small` nee
 (`python scripts/reembed.py`) because the embedding space changes. **Upgrading a pre-v1.9 `.env`:**
 set `EMBEDDING_PROVIDER=local`, add `ANTHROPIC_API_KEY`, set `LLM_PROVIDER=anthropic`, and delete
 any `SIMILARITY_THRESHOLD=0.5`, `CHAT_MODEL=gpt-*`, `JUDGE_MODEL=gpt-*`, `EMBEDDING_MODEL` and
-`LLM_BASE_URL` lines (a leftover gpt-* `CHAT_MODEL` or `JUDGE_MODEL` fails at boot unless you also
-set `LLM_PROVIDER`/`JUDGE_PROVIDER=openai`, and an explicit `0.5` threshold stops refusals under
-local), then re-embed. OpenAI/NVIDIA remain an opt-in
-fallback: see the commented fallback block in `.env.example` (`LLM_PROVIDER=openai`,
+`LLM_BASE_URL` lines (a leftover gpt-* `CHAT_MODEL` or `JUDGE_MODEL` fails at boot under the Claude
+defaults; an explicit `0.5` threshold stops refusals under local), then re-embed. OpenAI/NVIDIA
+remain an opt-in fallback: see the commented fallback block in `.env.example` (`LLM_PROVIDER=openai`,
 `EMBEDDING_PROVIDER=openai`, `OPENAI_API_KEY`).
 
 Generate a `SESSION_SECRET` (required in every environment, including local/offline dev —
@@ -206,9 +205,9 @@ data: {"session_id": "d88ddc81-290a-42e0-b75e-945bbd6341e7", "message_id": "cfbd
 Assembled answer: "No published guidance covers this; please ask the advisory team for
 assistance." — the refusal PRD §7.5 requires ("does not answer from general knowledge") lives in
 the answer text itself. Note `citations` is not always empty here: retrieval still surfaces
-whatever chunk cleared `SIMILARITY_THRESHOLD` (default `0.65` under the local bge-small embedder, `0.5` under OpenAI's `text-embedding-3-small` —
-model-dependent; retuned from the earlier NVIDIA-embedding-era `0.35`),
-even a loosely-related one that doesn't actually answer the question — verified consistently across all four of
+whatever chunk cleared `SIMILARITY_THRESHOLD` (default `0.65` under the local bge-small embedder,
+`0.5` under OpenAI's `text-embedding-3-small` — model-dependent;
+retuned from the earlier NVIDIA-embedding-era `0.35`), even a loosely-related one that doesn't actually answer the question — verified consistently across all four of
 `eval_questions.yaml`'s unanswerable entries while authoring this walkthrough. The refusal
 wording is the reliable signal that the question wasn't answered, not an empty citations array.
 
@@ -279,24 +278,30 @@ pnpm -C apps/client test
 
 ## Metrics
 
-PRD §9.1's four metrics, **measured on the local seeded stack** (OpenAI provider —
-`text-embedding-3-small@1024`, `SIMILARITY_THRESHOLD=0.5`). The corpus, groundedness and
-agent-suite rows are phase 9's `rebaseline-2026-09` (2026-09-13, `gpt-5.4-mini` answerer /
-`gpt-5.4` judge, dedicated database `advisordesk_p9rebaseline`; committed record:
-`docs/plans/phase-9-eval-data-loop/verification-record.md`). The latency row is phase 7's capture
-(2026-09-07, `gpt-4o-mini`, `docs/plans/phase-7-evaluation/verification-record.md`) and has not
-been re-measured since the model change.
+PRD §9.1's four metrics, **measured on the local seeded stack with the v1.9 defaults**: Claude
+(`claude-haiku-5-5` answerer, `claude-sonnet-5-5` judge) and local `BAAI/bge-small-en-v1.5`
+embeddings at `SIMILARITY_THRESHOLD=0.65`, on 2026-11-29, each family in its own freshly seeded
+database (committed record: `docs/plans/claude-default/verification-record.md`). The OpenAI-stack
+numbers they replace (`rebaseline-2026-09`: `gpt-5.4-mini` answerer / `gpt-5.4` judge,
+`text-embedding-3-small`, threshold 0.5; `docs/plans/phase-9-eval-data-loop/verification-record.md`)
+stay in the right-hand column for reference. The two columns are **not directly comparable**: the
+answerer, the judge, the embedder, the judge's prompt and parser, and the corpus text all changed.
 
-These numbers were measured on the OpenAI stack; production now runs Claude Haiku 5.5 with local bge-small embeddings, and a comparable Claude baseline has not been recorded yet.
+| Metric | Claude + local embeddings (2026-11-29) | OpenAI stack (2026-09, retired) |
+|---|---|---|
+| Seeded documents (content) | 37 total (33 published + 4 drafts) | same |
+| Seeded chunks | 228 | 228 |
+| MCP tools | 14 (8 core + `report_content_gaps`, `report_weak_queries`, and the four proposal tools `propose_content_fix`/`list_proposals`/`accept_proposal`/`reject_proposal`) | same |
+| Groundedness | 75.3% ± 8.1 fully supported over 3 runs (label `claude-baseline-2026-11-judgefix`); refusals 18/18 correct | 93.0% ± 1.6 (label `rebaseline-2026-09`); refusals 18/18 correct |
+| Agent suite baseline | 100.0% ± 0 over 3 fresh-DB runs (10/10 each) | 83.3% ± 10.0 (9/10, 8/10, 8/10; see that record's §9a) |
+| First-token latency, `/public/chat` | not re-measured | p50 = 717 ms, p95 = 1602 ms (n=30, nearest-rank; phase 7, `gpt-4o-mini`) |
 
-| Metric | Value |
-|---|---|
-| Seeded documents (content) | 37 total (33 published + 4 drafts) |
-| Seeded chunks | 228 |
-| MCP tools | 14 (8 core + `report_content_gaps`, `report_weak_queries`, and the four proposal tools `propose_content_fix`/`list_proposals`/`accept_proposal`/`reject_proposal`) |
-| Groundedness | 93.0% ± 1.6 fully supported over 3 runs (label `rebaseline-2026-09`, `gpt-5.4-mini` answerer / `gpt-5.4` judge); refusals 18/18 correct |
-| Agent suite baseline | 83.3% ± 10.0 over 3 fresh-DB runs (9/10, 8/10, 8/10) — temperature 0 does not make this model's tool-calling deterministic; see verification-record §9a |
-| First-token latency, `/public/chat` | p50 = 717 ms, p95 = 1602 ms (n=30, nearest-rank) |
+**Claude groundedness, briefly.** The judge first scored the Claude answers at 21.0% ± 8.1 because
+the eval read a reasoned verdict ("…so the claim is supported.\n\nYES") as NO and did not know the
+sources are the firm's guidance; with that fixed in this release, 75.3% ± 8.1, 0 regressions and 38
+improvements. Most remaining failures are small, usually correct details the answerer adds beyond
+the sources (a real signal), plus partial refusals scored as claims and retrieval misses on
+multi-source questions — see the verification record, §3–§4.
 
 **Groundedness note (updated 2026-09, phase 9):** the previously published 58.8% was a single,
 unpersisted run measured while the answerer still ran at `temperature=1.0` (fixed 2026-09-11) and

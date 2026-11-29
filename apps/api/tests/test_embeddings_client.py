@@ -103,6 +103,7 @@ def test_from_settings_passes_embedding_timeout_and_max_retries_to_the_client() 
     so an unbounded budget would hold that write transaction open for the SDK's full timeout.
     """
     settings = Settings(
+        embedding_provider="openai",
         nvidia_api_key="test-nvidia-key",
         embedding_timeout_seconds=12.5,
         embedding_max_retries=5,
@@ -116,7 +117,7 @@ def test_from_settings_passes_embedding_timeout_and_max_retries_to_the_client() 
 
 def test_from_settings_default_timeout_and_max_retries_match_settings_defaults() -> None:
     """The zero-env-var `Settings()` defaults (30.0s / 2 retries) round-trip onto the client too."""
-    settings = Settings()
+    settings = Settings(embedding_provider="openai")
 
     embedder = OpenAICompatibleEmbedder.from_settings(settings)
 

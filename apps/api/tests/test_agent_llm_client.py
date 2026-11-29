@@ -495,7 +495,9 @@ def test_from_settings_reuses_embedding_timeout_and_max_retries() -> None:
 def test_new_conversation_shares_client_and_model_with_the_builder() -> None:
     """`new_conversation()` returns a DIFFERENT instance that shares the same underlying
     `client`/`model` (cheap to construct, no new HTTP client/connection pool per request)."""
-    agent_llm = OpenAICompatibleAgentLLM.from_settings(Settings(nvidia_api_key="test-key"))
+    agent_llm = OpenAICompatibleAgentLLM.from_settings(
+        Settings(llm_provider="openai", nvidia_api_key="test-key")
+    )
 
     conversation = agent_llm.new_conversation()
 

@@ -58,7 +58,9 @@ def test_factories_still_return_anthropic_classes() -> None:
 
 
 def test_embedder_unaffected_under_anthropic() -> None:
-    embedder = OpenAICompatibleEmbedder.from_settings(_anthropic())
+    embedder = OpenAICompatibleEmbedder.from_settings(
+        _anthropic().model_copy(update={"embedding_provider": "openai"})
+    )
     assert isinstance(embedder, OpenAICompatibleEmbedder)
 
 

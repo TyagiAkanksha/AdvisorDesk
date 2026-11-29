@@ -23,6 +23,14 @@ cp .env.example .env
 Fill in `.env` — see PRD §9 for what each variable does. `DATABASE_URL` has two valid values,
 described next. **Never commit `.env`** (it's gitignored; only `.env.example` is tracked).
 
+The defaults are Claude for chat/agent/eval judge (`LLM_PROVIDER=anthropic`) and in-process local
+embeddings (`EMBEDDING_PROVIDER=local`, `BAAI/bge-small-en-v1.5`, no key needed): the one key you
+must fill is `ANTHROPIC_API_KEY`. The first local run downloads the bge-small model (or reuses
+the cache), and any rows previously embedded with OpenAI's `text-embedding-3-small` need a re-embed
+(`python scripts/reembed.py`) because the embedding space changes. OpenAI/NVIDIA remain an opt-in
+fallback: see the commented fallback block in `.env.example` (`LLM_PROVIDER=openai`,
+`EMBEDDING_PROVIDER=openai`, `OPENAI_API_KEY`).
+
 Generate a `SESSION_SECRET` (required in every environment, including local/offline dev —
 `app.main` fails fast at boot if it's empty):
 
@@ -191,8 +199,8 @@ data: {"session_id": "d88ddc81-290a-42e0-b75e-945bbd6341e7", "message_id": "cfbd
 Assembled answer: "No published guidance covers this; please ask the advisory team for
 assistance." — the refusal PRD §7.5 requires ("does not answer from general knowledge") lives in
 the answer text itself. Note `citations` is not always empty here: retrieval still surfaces
-whatever chunk cleared `SIMILARITY_THRESHOLD` (default `0.5` — model-dependent; retuned from the
-earlier NVIDIA-embedding-era `0.35` when the app switched to OpenAI's `text-embedding-3-small`),
+whatever chunk cleared `SIMILARITY_THRESHOLD` (default `0.65` under the local bge-small embedder, `0.5` under OpenAI's `text-embedding-3-small` —
+model-dependent; retuned from the earlier NVIDIA-embedding-era `0.35`),
 even a loosely-related one that doesn't actually answer the question — verified consistently across all four of
 `eval_questions.yaml`'s unanswerable entries while authoring this walkthrough. The refusal
 wording is the reliable signal that the question wasn't answered, not an empty citations array.
@@ -230,7 +238,7 @@ deployed admin only accepts the owner's own allowlisted account.
 
 - **Run it yourself (local):** finish Dev quickstart steps 1–3, then run the client-path commands
   above (or `./scripts/demo.sh`) against `http://localhost:8000`, and the admin steps against
-  `http://localhost:3001`. The client chat path needs `OPENAI_API_KEY` set (Dev quickstart step
+  `http://localhost:3001`. The client chat path needs `ANTHROPIC_API_KEY` set (Dev quickstart step
   1); the admin story additionally needs your own Google OAuth app and your email in
   `ADMIN_EMAILS`.
 - **See it live:** client at `https://advisordesk.tyagiakanksha.com` (content list + `/chat`),
@@ -271,6 +279,8 @@ agent-suite rows are phase 9's `rebaseline-2026-09` (2026-09-13, `gpt-5.4-mini` 
 `docs/plans/phase-9-eval-data-loop/verification-record.md`). The latency row is phase 7's capture
 (2026-09-07, `gpt-4o-mini`, `docs/plans/phase-7-evaluation/verification-record.md`) and has not
 been re-measured since the model change.
+
+These numbers were measured on the OpenAI stack; production now runs Claude Haiku 5.5 with local bge-small embeddings, and a comparable Claude baseline has not been recorded yet.
 
 | Metric | Value |
 |---|---|
@@ -380,7 +390,7 @@ AWS deployment scripts and step-by-step console walkthroughs live in `infra/depl
   such trick since it's reachable over the public internet from a normally-bridged container.
 - **Frontend containers never see backend secrets.** `admin`/`client` in `infra/docker-compose.yml`
   deliberately omit `env_file: ../.env` — only `api` has it. `.env` carries backend secrets
-  (`OPENAI_API_KEY`, `SESSION_SECRET`, `GOOGLE_CLIENT_SECRET`, `DATABASE_URL`, ...); none of that
+  (`ANTHROPIC_API_KEY`, `SESSION_SECRET`, `GOOGLE_CLIENT_SECRET`, `DATABASE_URL`, ...); none of that
   belongs inside a browser-served Next.js image. Each frontend service gets only the API-base
   value(s) it actually needs, passed explicitly rather than inherited wholesale: `admin` takes
   `NEXT_PUBLIC_API_URL` as a build `arg` (inlined into its browser bundle); `client` takes both
@@ -394,9 +404,9 @@ AWS deployment scripts and step-by-step console walkthroughs live in `infra/depl
 - **Chunking tokenizer choice (`app/rag/chunking.py`, phase-3 task-01).** PRD §7.1 sizes chunks in
   "tokens" without naming a tokenizer. `count_tokens`/`chunk_markdown` use `tiktoken`'s
   `cl100k_base` encoding — a stable, deterministic, offline-after-first-download proxy for chunk
-  sizing. This is **not** the embedding model's own tokenizer: the embedding model is OpenAI's
-  `text-embedding-3-small` (PRD §7.1 v1.6; was NVIDIA's `nvidia/nv-embedqa-e5-v5` before the
-  2026-09-06 provider switch) and `cl100k_base` is a separate, standalone tokenizer used purely
+  sizing. This is **not** the embedding model's own tokenizer: the default embedding model is the local
+  `BAAI/bge-small-en-v1.5` (PRD §7.1 v1.9; OpenAI's `text-embedding-3-small` is the opt-in fallback)
+  and `cl100k_base` is a separate, standalone tokenizer used purely
   to make the ~400-token target/50-token-overlap budget reproducible, not to mirror either
   embedding model's exact token boundaries.
 - **Runtime Python version.** `Dockerfile.api`'s runtime stage runs on `python:3.12-slim-bookworm`.

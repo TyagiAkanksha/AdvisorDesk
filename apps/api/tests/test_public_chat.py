@@ -427,13 +427,15 @@ def test_unknown_session_id_creates_new_session_without_error(
 
 
 def test_citation_asymmetry_wire_deduped_content_level_row_chunk_level_from_one_exchange(
-    tmp_engine: Engine, db_session: Session
+    tmp_engine: Engine, db_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """PRD §4 "Citation granularity (deliberate asymmetry)": from ONE exchange, the wire
     `citations` event is deduped to content level and ordered by first use, while the persisted
     assistant row keeps chunk-level citations (one entry per retrieved chunk, `chunk_id`
     included) — even when two chunks share a content item.
     """
+    # The 0.5-similarity chunk below must clear the threshold: pin the OpenAI-embedding default.
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "openai")
     content_a = _add_content(db_session, slug="asymmetry-content-a")
     content_b = _add_content(db_session, slug="asymmetry-content-b")
     # Similarity-descending retrieval order: a1 (.9) -> b1 (.7) -> a2 (.5) — content A's first use

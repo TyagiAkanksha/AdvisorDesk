@@ -136,7 +136,7 @@ def test_from_settings_uses_the_openai_default_chat_model() -> None:
     """A zero-env-var `Settings()` (defaults now OpenAI, task-14 design pin #1) round-trips onto
     the chat client built from it: `gpt-4o-mini`.
     """
-    chat_llm = OpenAICompatibleChatLLM.from_settings(Settings())
+    chat_llm = OpenAICompatibleChatLLM.from_settings(Settings(llm_provider="openai"))
 
     assert chat_llm._model == "gpt-5.4-mini"
 

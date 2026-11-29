@@ -13,35 +13,35 @@ a file in this repo.
 
 | Variable | Secret? | Production value / source |
 |---|---|---|
-| `OPENAI_API_KEY` | **Y** | Your OpenAI API key — platform.openai.com → API keys. Required only when `LLM_PROVIDER` or `EMBEDDING_PROVIDER` is `openai` (and for the eval judge when `JUDGE_PROVIDER=openai`) — those calls fail without it. |
-| `ANTHROPIC_API_KEY` | **Y** — optional | Anthropic API key (`CLAUDE_API_KEY` is accepted as an alias). Only needed for `LLM_PROVIDER=anthropic`; SSM param `/advisordesk/ANTHROPIC_API_KEY` is optional and `fetch-secrets.sh` skips it if absent. Embeddings are chosen independently by `EMBEDDING_PROVIDER`; with `EMBEDDING_PROVIDER=local` no OpenAI key is needed. |
+| `OPENAI_API_KEY` | N — fallback only | Your OpenAI API key — platform.openai.com → API keys. Not needed under the defaults (`anthropic` + `local`). Required only when `LLM_PROVIDER` or `EMBEDDING_PROVIDER` is `openai` (and for the eval judge when `JUDGE_PROVIDER=openai`) — those calls fail without it. |
+| `ANTHROPIC_API_KEY` | **Y** | Anthropic API key (`CLAUDE_API_KEY` is accepted as an alias). Required under the default `LLM_PROVIDER=anthropic` (and for an Anthropic eval judge); SSM param `/advisordesk/ANTHROPIC_API_KEY`. Embeddings are chosen independently by `EMBEDDING_PROVIDER`; with `EMBEDDING_PROVIDER=local` no OpenAI key is needed. |
 | `NVIDIA_API_KEY` | N — legacy/optional | Your NVIDIA NIM API key — build.nvidia.com → API Keys. Only needed if `LLM_PROVIDER` is explicitly set to `nvidia` (back-compat/future-re-enable branch); not used in the current deployed configuration. |
 | `DATABASE_URL` | **Y** | Supabase pooler connection string — Supabase dashboard → your project (`qfsknrtxibdtjyxxeykv`) → Connect → "Connection string" (pooled/session mode is recommended for a serverless-style container workload). |
 | `GOOGLE_CLIENT_ID` | N (not marked secret in code — see note below) | Google Cloud Console → APIs & Services → Credentials → your OAuth 2.0 Client ID. |
 | `GOOGLE_CLIENT_SECRET` | **Y** | Same Google Cloud Console credential page as `GOOGLE_CLIENT_ID`, "Client secret". |
 | `SESSION_SECRET` | **Y** | Generate: `python3 -c "import secrets; print(secrets.token_urlsafe(48))"` (README's own quickstart command — reuse it here, run it fresh for production; never reuse the local-dev value). |
 | `ADMIN_EMAILS` | N (personal, not a credential) | Comma-separated allowlist — the real Google account email(s) you'll sign into the admin app with. |
-| `LLM_PROVIDER` | N | `openai` (`.env.example` default — selects which credential field/`.env.example` block `llm_api_key` resolves to; set to `nvidia` only to fall back to the legacy NVIDIA NIM path). |
+| `LLM_PROVIDER` | N | `anthropic` (code and `.env.example` default since v1.9 — selects which credential field `llm_api_key` resolves to; `openai` is the opt-in fallback, `nvidia` the legacy NVIDIA NIM path). |
 | `LLM_MAX_TOKENS` | N | `2048` (default — output-token cap for the Anthropic chat/agent/judge calls; positive integer). |
 | `LLM_EFFORT` | N | `low` (default — Claude effort sent as `output_config.effort`; one of `low`, `medium`, `high`, `xhigh`, `max`). |
-| `JUDGE_PROVIDER` | N | Offline eval judge only (not read at API boot). Unset = follow `LLM_PROVIDER`; `openai` + `JUDGE_MODEL=gpt-5.4` keeps eval scores comparable to the recorded baselines while chat/agent run on Claude. |
-| `LLM_BASE_URL` | N | `https://api.openai.com/v1` (`.env.example` default — the NVIDIA equivalent, `https://integrate.api.nvidia.com/v1`, only applies when `LLM_PROVIDER=nvidia`). |
-| `EMBEDDING_PROVIDER` | N | `openai` (`.env.example` default), `nvidia` or `local`. Prod runs `EMBEDDING_PROVIDER=local` since 2026-11-16 (pinned in `docker-compose.yml`): in-process `BAAI/bge-small-en-v1.5`, no embedding key needed, so `OPENAI_API_KEY` is no longer required at boot under `LLM_PROVIDER=anthropic`. Pair with `SIMILARITY_THRESHOLD=0.65`. |
+| `JUDGE_PROVIDER` | N | Offline eval judge only (not read at API boot). Unset = follow `LLM_PROVIDER`; `JUDGE_MODEL` unset defaults to `claude-sonnet-5-5` under an Anthropic judge (stronger than the `claude-haiku-5-5` answerer, DESIGN D7) and to `gpt-5.4` under OpenAI; `openai` + `JUDGE_MODEL=gpt-5.4` keeps eval scores comparable to the recorded baselines while chat/agent run on Claude. |
+| `LLM_BASE_URL` | N | `https://api.openai.com/v1` (code default, OpenAI fallback only; commented out in `.env.example`, ignored under `anthropic` — the NVIDIA equivalent, `https://integrate.api.nvidia.com/v1`, only applies when `LLM_PROVIDER=nvidia`). |
+| `EMBEDDING_PROVIDER` | N | `local` (default since v1.9), `openai` or `nvidia` (opt-in fallback; switching requires a re-embed). Prod runs `EMBEDDING_PROVIDER=local` since 2026-11-16 (pinned in `docker-compose.yml`): in-process `BAAI/bge-small-en-v1.5`, no embedding key needed, so `OPENAI_API_KEY` is no longer required at boot under `LLM_PROVIDER=anthropic`. Pair with `SIMILARITY_THRESHOLD=0.65`. |
 | `LOCAL_EMBEDDING_MODEL` | N | `BAAI/bge-small-en-v1.5` (only read when `EMBEDDING_PROVIDER=local`). |
 | `LOCAL_EMBEDDING_QUERY_PREFIX` | N | `Represent this sentence for searching relevant passages: ` (applied to queries only). |
 | `LOCAL_EMBEDDING_CACHE_DIR` | N | Model cache dir; the image sets `/app/.fastembed-cache` (model baked at build). |
 | `LOCAL_EMBEDDING_OFFLINE` | N | `false` by default; the image sets `true` after baking the model so runtime never touches the network. |
 | `LOCAL_EMBEDDING_THREADS` | N | `2` (ONNX threads). |
-| `EMBEDDING_MODEL` | N | `text-embedding-3-small` (`.env.example` default; was `nvidia/nv-embedqa-e5-v5` before the 2026-09-06 OpenAI switch). |
+| `EMBEDDING_MODEL` | N | `text-embedding-3-small` (OpenAI-fallback only; ignored under `local`; commented out in `.env.example`; was `nvidia/nv-embedqa-e5-v5` before the 2026-09-06 OpenAI switch). |
 | `EMBEDDING_DIMENSIONS` | N | `1024` (`.env.example` default — must match the `chunks.embedding` column width, migration `0002`; unchanged by the OpenAI switch since `text-embedding-3-small` is requested at 1024 dims). |
 | `EMBEDDING_TIMEOUT_SECONDS` | N | `30.0` (`.env.example` default). |
 | `EMBEDDING_MAX_RETRIES` | N | `2` (`.env.example` default). |
-| `CHAT_MODEL` | N | `gpt-4o-mini` (`.env.example` default; was `meta/llama-3.1-8b-instruct` before the 2026-09-06 OpenAI switch). |
+| `CHAT_MODEL` | N | Unset by default: `claude-haiku-5-5` under `LLM_PROVIDER=anthropic`, `gpt-5.4-mini` under `openai`. Never leave a gpt-* value set under anthropic (fails at boot); `gpt-4o-mini` is the commented OpenAI-fallback example in `.env.example`. |
 | `GOOGLE_REDIRECT_URI` | N — **pinned** | `https://api.advisordesk.tyagiakanksha.com/api/v1/auth/callback` — must ALSO be registered as an authorized redirect URI on the same Google OAuth client (Google Cloud Console → Credentials → your client → "Authorized redirect URIs"). |
 | `ENVIRONMENT` | N — **pinned** | `production` (see the Secure-cookie note below — this is what turns it on). |
 | `ADMIN_APP_URL` | N — **pinned** | `https://admin.advisordesk.tyagiakanksha.com` |
 | `CORS_ORIGINS` | N — **pinned** | `https://advisordesk.tyagiakanksha.com,https://admin.advisordesk.tyagiakanksha.com` — no wildcard, ever, in a deployed environment (PRD §9). |
-| `SIMILARITY_THRESHOLD` | N | `0.5` (`.env.example` default — PRD §7.3). |
+| `SIMILARITY_THRESHOLD` | N | Leave unset: defaults to `0.65` under `EMBEDDING_PROVIDER=local` and `0.5` under OpenAI embeddings (PRD §7.3). An explicit `0.5` under local stops refusals. |
 | `RATE_LIMIT_PER_MIN` | N | `10` (`.env.example` default). |
 | `RATE_LIMIT_PER_DAY` | N | `50` (`.env.example` default). |
 | `SESSION_CREATE_PER_DAY` | N | `20` (`.env.example` default). |
@@ -49,7 +49,7 @@ a file in this repo.
 | `OAUTH_ISSUER_URL` | N — **pinned** | `https://api.advisordesk.tyagiakanksha.com` — set in `docker-compose.yml`'s `api` `environment:` block (mcp-oauth plan). This is the OAuth 2.1 issuer/canonical-resource root (`Settings.mcp_resource_url == f"{OAUTH_ISSUER_URL}/api/v1/mcp"`) that the `/.well-known/*` discovery documents and the MCP `WWW-Authenticate` challenge advertise. The five paired TTL/limit vars (`OAUTH_ACCESS_TOKEN_TTL_MINUTES`, `OAUTH_REFRESH_TOKEN_TTL_DAYS`, `OAUTH_AUTH_CODE_TTL_SECONDS`, `OAUTH_RATE_LIMIT_PER_MIN`, `OAUTH_MAX_CLIENTS`) keep their `.env.example` defaults (60 min / 30 days / 60 s / 30 per min / 200 clients) — not set explicitly in `docker-compose.yml`. |
 | `FORWARDED_ALLOW_IPS` | N — **`172.16.0.0/12` (Docker bridge range) since 2026-09-11; was `*`** | Not an `app/config.py` setting; uvicorn itself reads this env var natively when `--forwarded-allow-ips` isn't on the command line (verified, uvicorn 0.51.0 `Config.__init__`). Purpose: make the rate limiter (`apps/api/app/routes/ratelimit.py`) key on the real client IP from `X-Forwarded-For` instead of the reverse proxy's address. In the deployed single-host topology `*` is safe **because of two properties together** (see `ec2-single-host.md`): the Caddyfile *overwrites* `X-Forwarded-For` with `{remote_host}` (client-supplied chains are discarded, not appended to), and the api container is not host-published (only Caddy can reach it). Verified live by `VERIFY.md` check 2b (forged XFF stays 429). If either property ever changes, re-derive the value — `apprunner-api.md` step 2's escalation ladder explains the appending-ingress hazard that makes blind `*` unsafe elsewhere. |
 
-### Anthropic (Haiku 5.5) — ACTIVE in prod since 2026-11-16
+### Anthropic (Haiku 5.5) — default since v1.9; ACTIVE in prod since 2026-11-16
 
 Legacy `LLM_PROVIDER=nvidia` deployments now also need `EMBEDDING_PROVIDER=nvidia` (embeddings no longer follow `LLM_PROVIDER`).
 

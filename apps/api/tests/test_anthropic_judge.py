@@ -353,5 +353,5 @@ def test_build_judge_returns_openai_judge_otherwise(provider: str) -> None:
     assert isinstance(judge, OpenAIJudge)
 
 
-def test_build_judge_default_settings_is_openai_judge() -> None:
-    assert isinstance(build_judge(Settings()), OpenAIJudge)
+def test_build_judge_openai_provider_is_openai_judge() -> None:
+    assert isinstance(build_judge(Settings(llm_provider="openai")), OpenAIJudge)

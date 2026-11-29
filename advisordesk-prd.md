@@ -90,7 +90,10 @@ Seeded with realistic **sample** advisory content. No real customer or financial
 - **Two frontends, one backend, one database.** Do not create a second backend.
 - The MCP server runs **inside the FastAPI app process** and its tools call the same service functions as the REST endpoints — no duplicated business logic.
 - **MCP exposure rule:** tools are invoked in-process by the agent loop. Exposing the MCP server over HTTP (for external MCP clients) is OFF by default (`MCP_HTTP_ENABLED=false`); if enabled, the MCP route requires the same admin session auth as §5.2. CMS write tools must never be reachable unauthenticated.
-- LLM provider (v1.6, config-driven via `LLM_PROVIDER`): default **OpenAI**
+- LLM provider (v1.6, config-driven via `LLM_PROVIDER`; default changed in v1.9): default
+  **Anthropic Claude** (`LLM_PROVIDER=anthropic`, key `ANTHROPIC_API_KEY`, `claude-haiku-5-5` chat/agent,
+  `claude-sonnet-5-5` eval judge) with in-process **local** embeddings (`EMBEDDING_PROVIDER=local`;
+  Anthropic has no embeddings API). Opt-in fallback **OpenAI**
   (`https://api.openai.com/v1`, key `OPENAI_API_KEY`) — chat completions for the RAG assistant
   and the agent loop; embeddings API for vectors. Back-compat branch **NVIDIA NIM**
   (`https://integrate.api.nvidia.com/v1`, key `NVIDIA_API_KEY`), selectable via
@@ -311,12 +314,12 @@ All tools read and write non-deleted rows only (§4.1) — a `content_id` addres
 ## 7. RAG pipeline (client assistant)
 
 1. **Chunking:** split `body_md` by markdown headings, then to ~400-token chunks with 50-token overlap (v1.5: lowered from 500 — the embedding model's input window is 512 of *its* tokens, and tokenizers differ; 400 keeps a safe margin). Store `chunk_index`.
-2. **Embedding:** provider is selected by `EMBEDDING_PROVIDER` (independent of `LLM_PROVIDER` since v1.8; config-driven since v1.6). Default **`openai`**: `text-embedding-3-small` at `dimensions=1024` (controller-verified live — a drop-in for the existing `chunks.embedding vector(1024)` column, no migration) via OpenAI's own `/v1/embeddings` endpoint; this model is **symmetric**, so `input_type` is accepted for interface compatibility but never reaches the wire. Back-compat branch **`nvidia`**: `nvidia/nv-embedqa-e5-v5` (1024 dims) over NVIDIA NIM's OpenAI-compatible endpoint — **EOL'd 2026-08-25 (410 Gone)**, kept selectable but not recommended for new deployments. The NVIDIA model is **asymmetric**: pass `input_type="passage"` when embedding chunks at publish time and `input_type="query"` when embedding user questions at retrieval time; send `truncate="END"` as a defense against over-length input — both are now NVIDIA-branch-specific, not sent to OpenAI. Batch per content item. Model/dims/base-URL/provider are env-configurable (`LLM_PROVIDER`, `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS`, `LLM_BASE_URL`) so a provider swap never touches code.
-   **Local option (v1.8):** `EMBEDDING_PROVIDER=local` runs `BAAI/bge-small-en-v1.5` in-process via fastembed (no key, no outside service). It is asymmetric: queries get the prefix `Represent this sentence for searching relevant passages: `, passages none. Its 384-dim vectors are right-padded with zeros to the `vector(1024)` column (cosine similarity is unchanged; no migration), and the `SIMILARITY_THRESHOLD` default becomes `0.65`. Switching provider requires re-embedding all chunks (`scripts/reembed.py`).
+2. **Embedding:** provider is selected by `EMBEDDING_PROVIDER` (independent of `LLM_PROVIDER` since v1.8; config-driven since v1.6). Default (v1.9) **`local`** (below); opt-in fallback **`openai`**: `text-embedding-3-small` at `dimensions=1024` (controller-verified live — a drop-in for the existing `chunks.embedding vector(1024)` column, no migration) via OpenAI's own `/v1/embeddings` endpoint; this model is **symmetric**, so `input_type` is accepted for interface compatibility but never reaches the wire. Back-compat branch **`nvidia`**: `nvidia/nv-embedqa-e5-v5` (1024 dims) over NVIDIA NIM's OpenAI-compatible endpoint — **EOL'd 2026-08-25 (410 Gone)**, kept selectable but not recommended for new deployments. The NVIDIA model is **asymmetric**: pass `input_type="passage"` when embedding chunks at publish time and `input_type="query"` when embedding user questions at retrieval time; send `truncate="END"` as a defense against over-length input — both are now NVIDIA-branch-specific, not sent to OpenAI. Batch per content item. Model/dims/base-URL/provider are env-configurable (`LLM_PROVIDER`, `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS`, `LLM_BASE_URL`) so a provider swap never touches code.
+   **Local (default since v1.9; added v1.8):** `EMBEDDING_PROVIDER=local` runs `BAAI/bge-small-en-v1.5` in-process via fastembed (no key, no outside service). It is asymmetric: queries get the prefix `Represent this sentence for searching relevant passages: `, passages none. Its 384-dim vectors are right-padded with zeros to the `vector(1024)` column (cosine similarity is unchanged; no migration), and the `SIMILARITY_THRESHOLD` default becomes `0.65`. Switching provider requires re-embedding all chunks (`scripts/reembed.py`).
 3. **Retrieval:** embed the user query → nearest neighbors over `chunks` via the HNSW index → top 6 → threshold filter.
    **Similarity convention (implementation trap — read carefully):** pgvector's `<=>` operator returns cosine **distance**. Define once in the retrieval module: `similarity = 1 - (embedding <=> query_embedding)`. Apply `SIMILARITY_THRESHOLD` (default `0.5` for OpenAI/NVIDIA embeddings since the 2026-09-06 OpenAI provider switch, `0.65` when `EMBEDDING_PROVIDER=local` — similarity scales differ per model — see §14; env-configurable) to that **similarity** value — chunks below it are dropped. A unit test pins this conversion (§9). The default is model-dependent: it was `0.35` under the original NVIDIA `nv-embedqa-e5-v5` model, retuned to `0.5` for `text-embedding-3-small` after measuring the eval set's answerable/unanswerable similarity distributions (answerable 0.645–0.806, unanswerable 0.356–0.403). A provider or embedding-model change should re-measure and re-tune this value.
 4. **Retrieval outcome recording:** when persisting the assistant message, set `top_similarity` to the best similarity observed (null if the index returned nothing) and `retrieval_found = false` iff no chunk cleared the threshold.
-5. **Answer synthesis:** same config-driven provider as embedding (v1.6). Default **`openai`**: `gpt-4o-mini` (controller-verified live — responds, supports tool-calling for the admin agent) over OpenAI's chat-completions API. Back-compat branch **`nvidia`**: the NVIDIA-hosted instruct model pinned in the phase-4 plan (`meta/llama-3.1-8b-instruct`) — **EOL'd 2026-08-26 (410 Gone)**. `CHAT_MODEL` env-configurable either way; the chat-completions wire shape carries no provider-specific parameters, so it is identical for both branches. System prompt (verbatim intent, wording adjustable):
+5. **Answer synthesis:** config-driven provider `LLM_PROVIDER` (v1.6; default `anthropic` since v1.9: `claude-haiku-5-5` via the official SDK). Opt-in fallback **`openai`**: `gpt-4o-mini` (controller-verified live — responds, supports tool-calling for the admin agent) over OpenAI's chat-completions API. Back-compat branch **`nvidia`**: the NVIDIA-hosted instruct model pinned in the phase-4 plan (`meta/llama-3.1-8b-instruct`) — **EOL'd 2026-08-26 (410 Gone)**. `CHAT_MODEL` env-configurable either way; the chat-completions wire shape carries no provider-specific parameters, so it is identical for both branches. System prompt (verbatim intent, wording adjustable):
    - Answer ONLY from the provided context chunks.
    - Cite with bracketed numbers [1], [2] mapping to the provided sources.
    - If the context does not contain the answer: reply that no published guidance covers this, suggest asking the advisory team, and DO NOT answer from general knowledge. The client renders a refusal without a Sources list, even when retrieval returned a near-miss chunk.
@@ -355,9 +358,10 @@ All tools read and write non-deleted rows only (§4.1) — a `content_id` addres
   - `RATE_LIMIT_PER_DAY` (default 50) messages per day per session
   - `SESSION_CREATE_PER_DAY` (default 20) new sessions per day per IP — prevents resetting the per-session cap by minting fresh sessions
   - Violations return `429` with the standard error envelope.
-- **Config:** all secrets and tunables via env vars: `LLM_PROVIDER` (v1.6; `"openai"` default or
-  `"nvidia"`), `OPENAI_API_KEY` (v1.6 default credential; was `NVIDIA_API_KEY` in v1.5, itself
-  was `OPENAI_API_KEY` before that), `NVIDIA_API_KEY` (only needed when `LLM_PROVIDER=nvidia`),
+- **Config:** all secrets and tunables via env vars: `LLM_PROVIDER` (v1.6; `"anthropic"` default since v1.9,
+  `"openai"` or `"nvidia"` as fallbacks), `EMBEDDING_PROVIDER` (`"local"` default since v1.9),
+  `ANTHROPIC_API_KEY` (v1.9 default credential), `OPENAI_API_KEY` (v1.6 credential, now fallback-only; was
+  `NVIDIA_API_KEY` in v1.5, itself was `OPENAI_API_KEY` before that), `NVIDIA_API_KEY` (only needed when `LLM_PROVIDER=nvidia`),
   `LLM_BASE_URL`, `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS`, `CHAT_MODEL`, `DATABASE_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET`, `ADMIN_EMAILS`, `CORS_ORIGINS`, `SIMILARITY_THRESHOLD`, `RATE_LIMIT_PER_MIN`, `RATE_LIMIT_PER_DAY`, `SESSION_CREATE_PER_DAY`, `MCP_HTTP_ENABLED`. `.env.example` provided. Never commit secrets.
 - **Streaming latency:** first token < ~2s on typical questions; a simple middleware logs p50/p95.
 - **Error handling:** consistent JSON error envelope `{error: {code, message}}` (also used inside SSE `error` events); frontends surface friendly messages.
@@ -399,7 +403,7 @@ Definition of done: a stranger can follow the README, run the demo script end to
 
 | # | Decision | Default chosen | Alternatives |
 |---|---|---|---|
-| 1 | LLM/embedding models (v1.6) | Config-driven via `LLM_PROVIDER` (task 6R-14, both v1.5 NVIDIA NIM models EOL'd 2026-08-25/26): default **OpenAI** `gpt-4o-mini` + `text-embedding-3-small` (1024d) | `LLM_PROVIDER=nvidia`: NVIDIA NIM via OpenAI-compatible API, `nvidia/nv-embedqa-e5-v5` embeddings (1024d) + `meta/llama-3.1-8b-instruct` chat (v1.5 default — both EOL'd, back-compat only) |
+| 1 | LLM/embedding models (v1.6) | Config-driven via `LLM_PROVIDER` (task 6R-14, both v1.5 NVIDIA NIM models EOL'd 2026-08-25/26): default (v1.9) **Claude** `claude-haiku-5-5` chat/agent + `claude-sonnet-5-5` judge + local `bge-small-en-v1.5` embeddings (384d zero-padded to 1024); opt-in fallback `LLM_PROVIDER=openai`: `gpt-4o-mini` + `text-embedding-3-small` (1024d) | `LLM_PROVIDER=nvidia`: NVIDIA NIM via OpenAI-compatible API, `nvidia/nv-embedqa-e5-v5` embeddings (1024d) + `meta/llama-3.1-8b-instruct` chat (v1.5 default — both EOL'd, back-compat only) |
 | 2 | Repo structure | Single monorepo | Split repos per app |
 | 3 | Client app auth | Public, anonymous sessions | Add optional Google login for clients |
 | 4 | Admin access control | Email allowlist via env var (`ADMIN_EMAILS`) | Open login for local development only |
@@ -432,6 +436,14 @@ Definition of done: a stranger can follow the README, run the demo script end to
 
 ## 14. Changelog
 
+- **v1.9** — Claude + local embeddings are the defaults; OpenAI/NVIDIA become the opt-in fallback
+  (2026-11-28; owner decision). `Settings` defaults flip to `llm_provider="anthropic"` and
+  `embedding_provider="local"` (matching production since 2026-11-16, PRs #60/#62); the unset
+  Anthropic judge default becomes `claude-sonnet-5-5` (stronger than the `claude-haiku-5-5` answerer),
+  `chat_model` stays `claude-haiku-5-5`, and `similarity_threshold` defaults to `0.65` under local.
+  The OpenAI/NVIDIA code paths are unchanged, so rollback is config-only (`LLM_PROVIDER=openai`,
+  `EMBEDDING_PROVIDER=openai`, then re-embed). `.env.example` now ships the Claude/local setup with the
+  OpenAI/NVIDIA values in a commented fallback block. Updates §3, §7.2, §9, §13.
 - **v1.8** — Two additive provider options (2026-11-16); also caps the public chat `message` at 4000 characters. (1) Optional Anthropic provider (PR #59):
   `LLM_PROVIDER=anthropic` runs chat, agent and eval judge on `claude-haiku-5-5` via the official
   SDK; embeddings are independent via `EMBEDDING_PROVIDER`. (2) `EMBEDDING_PROVIDER=local`

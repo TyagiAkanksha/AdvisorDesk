@@ -318,6 +318,7 @@ def test_from_settings_reuses_embedding_timeout_and_max_retries() -> None:
     exist), mirroring `OpenAICompatibleEmbedder`'s own client budget.
     """
     settings = Settings(
+        llm_provider="openai",
         nvidia_api_key="test-nvidia-key",
         embedding_timeout_seconds=12.5,
         embedding_max_retries=5,

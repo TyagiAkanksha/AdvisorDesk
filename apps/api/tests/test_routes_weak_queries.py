@@ -124,9 +124,12 @@ def test_weak_queries_get_requires_admin_session(tmp_engine: Engine) -> None:
     assert isinstance(body["error"]["message"], str) and body["error"]["message"]
 
 
-def test_weak_queries_get_returns_groups_in_service_shape(tmp_engine: Engine) -> None:
+def test_weak_queries_get_returns_groups_in_service_shape(
+    tmp_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The response mirrors `weak_queries`' own classification precedence table: one 👎, one
     refused, one near-miss, and a confidently-answered pair that must NOT appear."""
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "openai")  # 0.5 threshold the fixtures are built for
     client = _build_client(tmp_engine)
     login_as(client, "admin@example.com")
     session = make_session_factory(tmp_engine)()

@@ -166,6 +166,7 @@ def test_from_settings_uses_the_openai_key_when_provider_is_openai() -> None:
     """
     settings = Settings(
         llm_provider="openai",
+        embedding_provider="openai",
         openai_api_key="sk-test-openai-key",
         nvidia_api_key="nvapi-should-not-be-used",
     )
@@ -199,7 +200,7 @@ def test_from_settings_falls_back_to_unset_api_key_when_openai_api_key_is_empty(
     at *construction* time for a falsy `api_key` with no `OPENAI_API_KEY` env var either, which
     would crash `app.main`'s module-level wiring on every offline dev boot.
     """
-    settings = Settings(llm_provider="openai", openai_api_key="")
+    settings = Settings(llm_provider="openai", embedding_provider="openai", openai_api_key="")
 
     embedder = OpenAICompatibleEmbedder.from_settings(settings)
 
@@ -210,7 +211,7 @@ def test_from_settings_uses_the_openai_default_model_and_dimensions() -> None:
     """A zero-env-var `Settings()` (defaults now OpenAI, task-14 design pin #1) round-trips onto
     the embedder built from it: `text-embedding-3-small` at 1024 dims.
     """
-    embedder = OpenAICompatibleEmbedder.from_settings(Settings())
+    embedder = OpenAICompatibleEmbedder.from_settings(Settings(embedding_provider="openai"))
 
     assert embedder._model == "text-embedding-3-small"
     assert embedder._dimensions == 1024

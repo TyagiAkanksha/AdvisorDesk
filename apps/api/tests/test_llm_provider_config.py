@@ -70,12 +70,12 @@ def clean_llm_env(monkeypatch: pytest.MonkeyPatch) -> None:
 # ---- llm_provider: new field, defaults to "openai" ----------------------------------------------
 
 
-def test_llm_provider_defaults_to_openai(clean_llm_env: None) -> None:
-    """Task-14 design pin #1: `Settings().llm_provider` defaults to `"openai"` — both NVIDIA NIM
-    models this app was pinned to (embedding + chat) are end-of-life (410 Gone); OpenAI is now
-    the default live provider, config-only (PRD §7.2's "a provider swap never touches code").
+def test_llm_provider_defaults_to_anthropic(clean_llm_env: None) -> None:
+    """Task-14 design pin #1 originally made `"openai"` the default (both NVIDIA NIM models were
+    end-of-life, 410 Gone); v1.9 (2026-11-28) flipped the default to `"anthropic"` (Claude), with
+    OpenAI the opt-in fallback — still config-only (PRD §7.2).
     """
-    assert Settings().llm_provider == "openai"
+    assert Settings().llm_provider == "anthropic"
 
 
 def test_llm_provider_accepts_explicit_nvidia(clean_llm_env: None) -> None:
@@ -191,13 +191,13 @@ def test_llm_api_key_is_boot_safe_when_the_selected_providers_key_is_empty(
 # ---- Defaults flip to the OpenAI values (controller-verified live) ------------------------------
 
 
-def test_defaults_flip_to_the_openai_values(clean_llm_env: None) -> None:
+def test_openai_provider_values_are_the_openai_ones(clean_llm_env: None) -> None:
     """Task-14 design pin #1: `Settings()`'s previously-NVIDIA defaults now point at OpenAI —
     controller-verified live: `text-embedding-3-small` with `dimensions=1024` returns exactly
     1024-dim vectors (drop-in for the existing `chunks.embedding vector(1024)` column, no
     migration) and `gpt-4o-mini` responds and supports tool-calling (the admin agent needs it).
     """
-    settings = Settings()
+    settings = Settings(llm_provider="openai")
 
     assert settings.llm_base_url == "https://api.openai.com/v1"
     assert settings.embedding_model == "text-embedding-3-small"

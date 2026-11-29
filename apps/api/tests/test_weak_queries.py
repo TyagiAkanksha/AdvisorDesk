@@ -676,10 +676,11 @@ def test_content_gaps_still_sees_only_uncovered_turns_after_the_extraction(
 
 
 def test_report_weak_queries_tool_returns_classified_groups(
-    db_session: Session, actor_id: uuid.UUID
+    db_session: Session, actor_id: uuid.UUID, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Happy path through `call_tool`, with the default `Settings.similarity_threshold` (0.5):
     JSON-able payload, ISO `asked_at`, the threshold it classified against."""
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "openai")  # pins the 0.5 OpenAI-embedding default
     _ask(db_session, "Non-US RSUs?", found=False, top_similarity=0.40)
 
     result = call_tool("report_weak_queries", {}, session=db_session, actor_id=actor_id)

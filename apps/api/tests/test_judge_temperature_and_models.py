@@ -223,7 +223,7 @@ def test_judge_max_retries_defaults_to_twelve_and_is_used_not_embedding_max_retr
     settings = Settings()
     assert settings.judge_max_retries == 12
 
-    settings = Settings(judge_max_retries=7, embedding_max_retries=3)
+    settings = Settings(llm_provider="openai", judge_max_retries=7, embedding_max_retries=3)
     judge = OpenAIJudge.from_settings(settings)
 
     assert judge._client.max_retries == 7

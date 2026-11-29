@@ -58,7 +58,8 @@ def test_defaults_match_prd_with_empty_env(clean_env: None) -> None:
     `nvidia_api_key`/NVIDIA values stay available (back-compat, `llm_provider="nvidia"`) but are
     no longer what a zero-env-var `Settings()` resolves to.
     """
-    settings = Settings()
+    # The zero-env defaults are now Claude/local (v1.9); this test pins the OpenAI-fallback values.
+    settings = Settings(llm_provider="openai", embedding_provider="openai")
 
     # SecretStr fields (phase-2 task-01 Settings hardening; `database_url`
     # added by the phase-2 final review, finding C-5): compare the

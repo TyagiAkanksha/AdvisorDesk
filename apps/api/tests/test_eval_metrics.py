@@ -290,8 +290,10 @@ def test_metrics_judge_is_optional_so_the_pure_retrieval_metrics_still_land(
     assert metrics["context_precision"] is None
 
 
-def test_judge_model_setting_defaults_to_the_gpt_5_4_pair_and_is_zero_env_constructible() -> None:
-    settings = Settings()
+def test_judge_model_setting_is_the_gpt_5_4_pair_under_openai_and_is_zero_env_constructible() -> (
+    None
+):
+    settings = Settings(llm_provider="openai")
 
     assert settings.judge_model == "gpt-5.4"
     assert settings.chat_model == "gpt-5.4-mini"

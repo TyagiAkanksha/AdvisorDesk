@@ -226,8 +226,9 @@ _JUDGE_SYSTEM_PROMPT = (
     "exactly one word: YES if the claim is fully and directly supported by the sources (no "
     "unsupported addition, no contradiction), or NO otherwise. The SOURCES are passages of the "
     "firm's published guidance, so attributing a claim to the firm's (published) guidance is "
-    "correct and is not, by itself, an unsupported addition; every other part of the claim must "
-    "still be fully and directly supported."
+    "correct and is not, by itself, an unsupported addition; every other part of the claim, "
+    "including what the guidance is said to recommend, require or warn, must still be fully and "
+    "directly supported."
 )
 
 # The three new rubric judges (task-05 Interfaces). Each ends with the same YES/NO + reason
@@ -294,47 +295,71 @@ def _strip_code_fence(content: str) -> str:
 
 _VERDICT_LABEL_RE = re.compile(r"^(?:final\s+)?(?:verdict|answer)\s*[:\-–—]\s*", re.IGNORECASE)
 _EMPHASIS = str.maketrans("", "", "*_`")
+# A leading markdown heading marker (`#`…`######`) or fenced-code marker (```, ```text).
+_MARKER_RE = re.compile(r"^(?:#{1,6}\s+|```\w*)")
+# A line made only of separator characters (`---`, `***`, `===`, a lone `**`) is not a candidate.
+_SEPARATOR_RE = re.compile(r"^[-*_=~\s]+$")
 # A leading YES/NO word, word-bounded: `NOT`, `NONE`, `No source…` and `Yes the…` do not match.
 _LEADING_VERDICT_RE = re.compile(r"^(YES|NO)(?=$|[.,!:;)—–]|\s+[—–-])")
 
 
 def _normalise_verdict_line(line: str) -> str:
-    """Upper-case `line` with markdown emphasis/backticks, a leading `Verdict:`/`Answer:`/
-    `Final answer:`/`Final verdict:` label and trailing `.`/`!` removed."""
-    cleaned = _VERDICT_LABEL_RE.sub("", line.translate(_EMPHASIS).strip())
+    """Upper-case `line` with a leading heading/fence marker, markdown emphasis/backticks, a
+    leading `Verdict:`/`Answer:`/`Final answer:`/`Final verdict:` label and trailing `.`/`!`
+    removed. Empty for a separator-only line (`---`, `***`, `===`)."""
+    stripped = line.strip()
+    if _SEPARATOR_RE.match(stripped):
+        return ""
+    stripped = _MARKER_RE.sub("", stripped).translate(_EMPHASIS).strip()
+    cleaned = _VERDICT_LABEL_RE.sub("", stripped)
     return cleaned.rstrip(".!").strip().upper()
 
 
 def _parse_verdict(reply: str) -> bool:
-    """Read a judge reply's YES/NO verdict, in this order: (1) the first non-empty line is
-    exactly YES/NO; (2) the last non-empty line is exactly YES/NO (a reasoned reply that ends in
-    its verdict, which beats a first word like "No source names…"); (3) the first line begins
-    with the word YES/NO (`YES, supported`, `NO — reason`). Anything else is unparseable: logged
-    at WARNING and treated as NO.
+    """Read a judge reply's YES/NO verdict. Candidate lines are the non-empty lines left after
+    normalisation (markdown/fence/heading markers, `Verdict:` labels and separator-only lines
+    are dropped). In order: (1) first and last candidate both exactly YES/NO but different — a
+    contradictory reply — is logged at WARNING and treated as NO; (2) the first candidate is
+    exactly YES/NO; (3) the last candidate is exactly YES/NO (a reasoned reply ending in its
+    verdict, which beats a first word like "No source names…"); (4) the first candidate begins
+    with the word YES/NO (`YES, supported`, `NO — reason`). Anything else is unparseable:
+    logged at WARNING and treated as NO.
     """
-    lines = [_normalise_verdict_line(line) for line in reply.splitlines() if line.strip()]
-    for candidate in (lines[:1], lines[-1:]):
-        if candidate and candidate[0] in ("YES", "NO"):
-            return candidate[0] == "YES"
+    lines = [n for line in reply.splitlines() if (n := _normalise_verdict_line(line))]
+    verdicts = ("YES", "NO")
+    if lines and lines[0] in verdicts and lines[-1] in verdicts and lines[0] != lines[-1]:
+        logger.warning("judge verdict is contradictory (first and last line differ): %r", reply)
+        return False
+    for candidate in lines[:1] + lines[-1:]:
+        if candidate in verdicts:
+            return candidate == "YES"
     if lines and (match := _LEADING_VERDICT_RE.match(lines[0])):
         return match.group(1) == "YES"
     logger.warning("judge returned an unparseable YES/NO verdict: %r", reply)
     return False
 
 
+_JSON_START_RE = re.compile(r"[\[{]")
+
+
 def _last_json_array(text: str) -> list[object] | None:
-    """The last non-empty JSON array of objects embedded in `text` (a reply with prose before
-    the JSON), or None. A trailing citation like `[0]` or an array nested in an object is not a
-    verdict array and must not shadow it."""
+    """The last top-level non-empty JSON array of objects embedded in `text` (a reply with prose
+    before the JSON), or None. Scans forward, decoding each JSON value and skipping past it, so
+    an array nested inside an object or a verdict entry, or a trailing citation like `[0]`, is
+    never mistaken for (or allowed to shadow) the verdict array. A bare `{"verdicts": [...]}`
+    object is not accepted."""
     decoder = json.JSONDecoder()
-    for start in reversed([m.start() for m in re.finditer(r"\[", text)]):
+    found: list[object] | None = None
+    pos = 0
+    while (match := _JSON_START_RE.search(text, pos)) is not None:
         try:
-            value, _ = decoder.raw_decode(text, start)
+            value, pos = decoder.raw_decode(text, match.start())
         except json.JSONDecodeError:
+            pos = match.start() + 1
             continue
         if isinstance(value, list) and value and all(isinstance(v, dict) for v in value):
-            return value
-    return None
+            found = value
+    return found
 
 
 class JudgeBase:

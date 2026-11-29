@@ -141,8 +141,9 @@ no contract forbids the import.
 ## 7. Config & secrets
 
 - `app/config.py::Settings(BaseSettings)` (pydantic-settings) is the single config surface — the
-  full PRD §9 env roster with PRD defaults (`SIMILARITY_THRESHOLD=0.5` — retuned from the earlier
-  NVIDIA-embedding-era `0.35` for the OpenAI `text-embedding-3-small` embedding model,
+  full PRD §9 env roster with PRD defaults (`SIMILARITY_THRESHOLD`: `0.65` under the default local embedder, `0.5` under
+  OpenAI `text-embedding-3-small` — retuned from the earlier NVIDIA-embedding-era `0.35`;
+  `LLM_PROVIDER=anthropic` / `EMBEDDING_PROVIDER=local` are the defaults since v1.9,
   `RATE_LIMIT_PER_MIN=10`, `RATE_LIMIT_PER_DAY=50`, `SESSION_CREATE_PER_DAY=20`,
   `MCP_HTTP_ENABLED=false`, ...).
 - Secrets only via env. Tracked file: `.env.example` (every var, commented). Real `.env` files are

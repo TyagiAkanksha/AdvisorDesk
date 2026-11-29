@@ -1,9 +1,9 @@
 """Pure boot-time credential checks, kept out of `app.main` so they are unit-testable.
 
 `missing_api_key_errors` validates the ACTIVE `llm_provider`'s key and the ACTIVE
-`embedding_provider`'s key (they differ under `llm_provider="anthropic"`, which still embeds
-through OpenAI) and `embedding_provider="local"` needs no embedding key. Dev is exempt: the
-offline path boots with every key blank.
+`embedding_provider`'s key (they differ when the two are set apart, e.g. `llm_provider="anthropic"`
+with `embedding_provider="openai"`); the default `embedding_provider="local"` needs no embedding
+key. Dev is exempt: the offline path boots with every key blank.
 """
 
 from __future__ import annotations

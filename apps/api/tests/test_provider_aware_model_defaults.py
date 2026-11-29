@@ -5,7 +5,8 @@ Production deliberately does not pin CHAT_MODEL/JUDGE_MODEL (tests/test_prod_con
 the code default must be right for whichever provider is active:
 
 - chat_model unset: `llm_provider == "anthropic"` -> "claude-haiku-5-5", else "gpt-5.4-mini".
-- judge_model unset: `effective_judge_provider == "anthropic"` -> "claude-haiku-5-5", else
+- judge_model unset: `effective_judge_provider == "anthropic"` -> "claude-sonnet-5-5" (v1.9, DESIGN
+  D7: the judge must be stronger than the Haiku answerer), else
   "gpt-5.4" (so the split `llm_provider=anthropic` + `judge_provider=openai` keeps the baseline
   gpt-5.4 judge).
 - An explicit value (kwarg or env) is never silently rewritten; a family mismatch is rejected by
@@ -27,6 +28,7 @@ import pytest
 from app.config import Settings
 
 _HAIKU = "claude-haiku-5-5"
+_SONNET = "claude-sonnet-5-5"
 _CHAT_DEFAULT = "gpt-5.4-mini"
 _JUDGE_DEFAULT = "gpt-5.4"
 _OPENAI_KEY = "sk-openai-secret-do-not-leak"
@@ -72,8 +74,8 @@ def test_chat_model_default_unchanged_for_openai_and_nvidia(provider: str) -> No
     assert _settings(llm_provider=provider).chat_model == _CHAT_DEFAULT
 
 
-def test_chat_model_default_unchanged_when_provider_unset() -> None:
-    assert _settings().chat_model == _CHAT_DEFAULT
+def test_chat_model_defaults_to_haiku_when_provider_unset() -> None:
+    assert _settings().chat_model == _HAIKU
 
 
 def test_chat_model_default_under_anthropic_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -116,13 +118,13 @@ def test_explicit_default_valued_gpt_chat_model_from_env_is_not_silently_overrid
 # --- judge_model default follows effective_judge_provider ---------------------------------------
 
 
-def test_judge_model_defaults_to_haiku_under_anthropic() -> None:
-    assert _settings(llm_provider="anthropic").judge_model == _HAIKU
+def test_judge_model_defaults_to_sonnet_under_anthropic() -> None:
+    assert _settings(llm_provider="anthropic").judge_model == _SONNET
 
 
-def test_judge_model_defaults_to_haiku_when_only_judge_provider_is_anthropic() -> None:
+def test_judge_model_defaults_to_sonnet_when_only_judge_provider_is_anthropic() -> None:
     settings = _settings(llm_provider="openai", judge_provider="anthropic")
-    assert settings.judge_model == _HAIKU
+    assert settings.judge_model == _SONNET
     assert settings.chat_model == _CHAT_DEFAULT
 
 
@@ -131,8 +133,8 @@ def test_judge_model_default_unchanged_for_openai_and_nvidia(provider: str) -> N
     assert _settings(llm_provider=provider).judge_model == _JUDGE_DEFAULT
 
 
-def test_judge_model_default_unchanged_when_provider_unset() -> None:
-    assert _settings().judge_model == _JUDGE_DEFAULT
+def test_judge_model_defaults_to_sonnet_when_provider_unset() -> None:
+    assert _settings().judge_model == _SONNET
 
 
 def test_split_case_anthropic_chat_openai_judge_keeps_baseline_judge_model() -> None:
@@ -178,12 +180,15 @@ def test_claude_chat_model_rejected_under_openai_and_nvidia(provider: str) -> No
     assert _ANTHROPIC_KEY not in str(exc.value)
 
 
-def test_claude_chat_model_rejected_when_llm_provider_defaults_to_openai() -> None:
+def test_gpt_chat_model_rejected_when_llm_provider_is_left_at_the_default() -> None:
+    """The leftover-`.env` trap: `LLM_PROVIDER` unset now means anthropic, so an old gpt-*
+    CHAT_MODEL must fail the family check rather than silently run against the wrong provider."""
     with pytest.raises(ValueError, match="chat_model"):
-        _settings(chat_model=_HAIKU)
+        _settings(chat_model=_CHAT_DEFAULT)
 
 
 def test_claude_chat_model_from_env_rejected_under_openai(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
     monkeypatch.setenv("CHAT_MODEL", _HAIKU)
     with pytest.raises(ValueError, match="chat_model"):
         Settings(_env_file=None)  # type: ignore[call-arg]

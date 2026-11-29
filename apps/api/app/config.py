@@ -25,7 +25,10 @@ _PROVIDER_DEFAULT_BASE_URLS: dict[str, str] = {
 }
 
 
-_ANTHROPIC_DEFAULT_MODEL = "claude-haiku-5-5"
+_ANTHROPIC_DEFAULT_CHAT_MODEL = "claude-haiku-5-5"
+# DESIGN D7: the eval judge must be STRONGER than the answerer (Haiku), so the Anthropic judge
+# default is Sonnet. The adapters send no temperature/top_p/top_k, which Claude rejects.
+_ANTHROPIC_DEFAULT_JUDGE_MODEL = "claude-sonnet-5-5"
 # bge-small scores off-domain questions 0.52-0.77, so OpenAI's 0.5 would never refuse.
 _LOCAL_DEFAULT_SIMILARITY_THRESHOLD = 0.65
 
@@ -82,21 +85,25 @@ class Settings(BaseSettings):
     remediation) reintroduce a real provider switch: both NVIDIA NIM models
     this app was pinned to (`nvidia/nv-embedqa-e5-v5` embeddings,
     `meta/llama-3.1-8b-instruct` chat) went end-of-life (410 Gone) on
-    2026-08-25/26, so OpenAI is now the default live provider (PRD §7.2
-    v1.6). `llm_provider: Literal["openai", "nvidia"]` selects which
+    2026-08-25/26, so OpenAI became the live provider (PRD §7.2
+    v1.6); v1.9 (2026-11-28) then made Claude (`llm_provider="anthropic"`) with local embeddings
+    (`embedding_provider="local"`) the default and OpenAI/NVIDIA the opt-in fallback.
+    `llm_provider: Literal["openai", "nvidia", "anthropic"]` selects which
     credential field `llm_api_key` (below) resolves to; `nvidia_api_key`
     stays in place, unchanged, as the back-compat/future-re-enable branch —
-    it is never removed, only no longer the default.
+    it is never removed, only no longer the default (nor is `openai_api_key`).
     """
 
     nvidia_api_key: SecretStr = SecretStr("")
-    # v1.6 (task 6R-14): the new default credential — OpenAI's own API key.
+    # v1.6 (task 6R-14): OpenAI's own API key; since v1.9 only the opt-in fallback credential.
     # Empty-`SecretStr` default and repr-hiding mirror every other secret
     # field, `nvidia_api_key` included.
     openai_api_key: SecretStr = SecretStr("")
-    # Anthropic (Claude) credential — used only when `llm_provider="anthropic"`. The field name
-    # is in the choices so `Settings(anthropic_api_key=...)` works; `CLAUDE_API_KEY` is the name
-    # the repo's `.env` already uses.
+    # Anthropic (Claude) credential — used when `llm_provider="anthropic"` and by an Anthropic eval
+    # judge (`effective_judge_provider == "anthropic"`, which can be set apart from the chat
+    # provider via `judge_provider`). The field name is in the choices so
+    # `Settings(anthropic_api_key=...)` works; `CLAUDE_API_KEY` is the name the repo's `.env`
+    # already uses.
     anthropic_api_key: SecretStr = Field(
         default=SecretStr(""),
         validation_alias=AliasChoices("anthropic_api_key", "ANTHROPIC_API_KEY", "CLAUDE_API_KEY"),
@@ -108,13 +115,13 @@ class Settings(BaseSettings):
     admin_emails: str = ""
 
     # v1.6 (task 6R-14): which provider `llm_api_key`/the embedding+chat/agent
-    # clients resolve to. Defaults to `"openai"` — both NVIDIA NIM models
-    # this app was pinned to are end-of-life (410 Gone, 2026-08-25/26); PRD
-    # §7.2 v1.6 amendment. `"nvidia"` stays selectable as a back-compat/
-    # future-re-enable branch (a 2048-dim NVIDIA embedding model exists but
-    # would need a migration + full corpus re-embed — deliberately deferred,
-    # not ruled out).
-    llm_provider: Literal["openai", "nvidia", "anthropic"] = "openai"
+    # clients resolve to. Defaults to `"anthropic"` (Claude; v1.9, 2026-11-28);
+    # `"openai"` is the opt-in fallback (both NVIDIA NIM models this app was originally pinned to
+    # are end-of-life, 410 Gone, 2026-08-25/26; PRD §7.2 v1.6 amendment). `"nvidia"` stays
+    # selectable as a back-compat/future-re-enable branch (a 2048-dim NVIDIA embedding model
+    # exists but would need a migration + full corpus re-embed — deliberately deferred, not
+    # ruled out).
+    llm_provider: Literal["openai", "nvidia", "anthropic"] = "anthropic"
 
     # Output-token cap sent by the Anthropic chat/agent/judge adapters (env LLM_MAX_TOKENS).
     llm_max_tokens: int = Field(default=2048, gt=0)
@@ -123,9 +130,9 @@ class Settings(BaseSettings):
     llm_effort: Literal["low", "medium", "high", "xhigh", "max"] = "low"
 
     # Which provider embeds text. Independent of `llm_provider` because Anthropic has no
-    # embeddings API: `llm_provider="anthropic"` embeds through OpenAI or, with `"local"`,
-    # in-process (`app.rag.local_embeddings`, no key needed).
-    embedding_provider: Literal["openai", "nvidia", "local"] = "openai"
+    # embeddings API: the default `"local"` embeds in-process (`app.rag.local_embeddings`, no key
+    # needed); `"openai"`/`"nvidia"` are the opt-in fallback.
+    embedding_provider: Literal["openai", "nvidia", "local"] = "local"
     # `embedding_provider="local"` settings (fastembed/ONNX). The model's vectors are
     # zero-padded up to `embedding_dimensions`.
     local_embedding_model: str = "BAAI/bge-small-en-v1.5"
@@ -348,7 +355,8 @@ class Settings(BaseSettings):
 
         The fields keep their gpt defaults; when the value was not explicitly supplied (kwarg OR
         env, i.e. absent from `model_fields_set`) and the governing provider is Anthropic, the
-        default becomes `claude-haiku-5-5`. `chat_model` follows `llm_provider`; `judge_model`
+        default becomes `claude-haiku-5-5` (chat) / `claude-sonnet-5-5` (judge, DESIGN D7: stronger
+        than the answerer). `chat_model` follows `llm_provider`; `judge_model`
         follows `effective_judge_provider`. An explicit value is never rewritten; a model family
         that contradicts its provider (claude-* under openai/nvidia, gpt-* under anthropic) is
         rejected. Messages name the setting only, never a credential.
@@ -357,9 +365,9 @@ class Settings(BaseSettings):
         if "similarity_threshold" not in explicit and self.embedding_provider == "local":
             self.similarity_threshold = _LOCAL_DEFAULT_SIMILARITY_THRESHOLD
         if "chat_model" not in explicit and self.llm_provider == "anthropic":
-            self.chat_model = _ANTHROPIC_DEFAULT_MODEL
+            self.chat_model = _ANTHROPIC_DEFAULT_CHAT_MODEL
         if "judge_model" not in explicit and self.effective_judge_provider == "anthropic":
-            self.judge_model = _ANTHROPIC_DEFAULT_MODEL
+            self.judge_model = _ANTHROPIC_DEFAULT_JUDGE_MODEL
         self.model_fields_set.difference_update(
             {"chat_model", "judge_model", "similarity_threshold"} - explicit
         )
@@ -403,8 +411,8 @@ class Settings(BaseSettings):
     def llm_api_key(self) -> SecretStr:
         """The credential for the active `llm_provider` (v1.6, task 6R-14).
 
-        Returns `openai_api_key` when `llm_provider == "openai"` (the
-        default), else `nvidia_api_key` — the ONE field
+        Returns `anthropic_api_key` for `"anthropic"` (the default),
+        `openai_api_key` for `"openai"`, else `nvidia_api_key` — the ONE field
         `OpenAICompatibleEmbedder.from_settings`/`OpenAICompatibleChatLLM.
         from_settings`/`OpenAICompatibleAgentLLM.from_settings` all read,
         so a provider switch never touches which field a call site names.

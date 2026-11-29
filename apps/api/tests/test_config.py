@@ -49,15 +49,22 @@ def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
 
 
-def test_defaults_match_prd_with_empty_env(clean_env: None) -> None:
-    """PRD §9: `Settings()` must succeed with zero env vars and match the documented defaults.
+def test_openai_fallback_defaults_match_prd(
+    clean_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """PRD §9: with the OpenAI fallback selected via env, `Settings()` matches the documented
+    OpenAI-era defaults (the zero-env v1.9 Claude/local defaults are pinned in
+    `test_zero_env_defaults_are_claude_and_local`).
 
-    Task 6R-14 (both pinned NVIDIA models EOL'd, 410 Gone): the provider defaults FLIP to
-    OpenAI — `llm_provider` defaults `"openai"`, `llm_base_url`/`embedding_model`/`chat_model`
-    now point at OpenAI's endpoint/models, `openai_api_key` is the new credential field.
-    `nvidia_api_key`/NVIDIA values stay available (back-compat, `llm_provider="nvidia"`) but are
-    no longer what a zero-env-var `Settings()` resolves to.
+    Task 6R-14 (both pinned NVIDIA models EOL'd, 410 Gone): `llm_base_url`/`embedding_model`/
+    `chat_model` point at OpenAI's endpoint/models once `llm_provider="openai"` is selected,
+    `openai_api_key` is the credential field. `nvidia_api_key`/NVIDIA values stay available
+    (back-compat, `llm_provider="nvidia"`). Since v1.9 a zero-env `Settings()` is Claude/local, so
+    this test selects the fallback through the ENVIRONMENT (the real selection path), which keeps
+    the `llm_provider == "openai"` assertion below meaningful.
     """
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "openai")
     settings = Settings()
 
     # SecretStr fields (phase-2 task-01 Settings hardening; `database_url`
@@ -93,6 +100,21 @@ def test_defaults_match_prd_with_empty_env(clean_env: None) -> None:
     assert settings.rate_limit_per_day == 50
     assert settings.session_create_per_day == 20
     assert settings.mcp_http_enabled is False
+
+
+def test_zero_env_defaults_are_claude_and_local(
+    clean_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """v1.9: with no provider/model env vars at all, `Settings()` is Claude chat + local embeds."""
+    for name in ("EMBEDDING_PROVIDER", "JUDGE_PROVIDER", "JUDGE_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    settings = Settings()
+
+    assert settings.llm_provider == "anthropic"
+    assert settings.embedding_provider == "local"
+    assert settings.chat_model == "claude-haiku-5-5"
+    assert settings.judge_model == "claude-sonnet-5-5"
+    assert settings.similarity_threshold == 0.65
 
 
 def test_cors_origins_parses_comma_separated_env(

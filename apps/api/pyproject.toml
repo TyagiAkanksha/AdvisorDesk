@@ -202,6 +202,9 @@ forbidden_modules = ["app.main", "app.factory"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "real_fastembed: opt out of the conftest guard that blocks loading the real fastembed model",
+]
 filterwarnings = [
     # starlette 1.x's TestClient nags to install `httpx2` in place of `httpx`
     # on every use. `httpx` is now also a runtime dependency (phase-2

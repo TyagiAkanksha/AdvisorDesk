@@ -28,7 +28,8 @@ from app.config import Settings
 
 
 def test_from_settings_uses_the_openai_key_when_provider_is_openai() -> None:
-    """The core R3-2 pin: under the default `llm_provider="openai"`, `from_settings` must build
+    """The core R3-2 pin: under `llm_provider="openai"` (explicitly set; the pre-v1.9
+    default), `from_settings` must build
     the client with `settings.openai_api_key` — NOT `settings.nvidia_api_key` — mirroring
     `test_openai_chat_llm_client.py::test_from_settings_uses_the_openai_key_when_provider_is_openai`
     exactly, for the sibling agent-chat client."""
@@ -47,7 +48,8 @@ def test_from_settings_uses_the_openai_key_when_provider_is_openai() -> None:
 
 def test_from_settings_falls_back_to_unset_api_key_when_openai_api_key_is_empty() -> None:
     """Boot-safety symmetry (mirrors `test_openai_chat_llm_client.py`'s identically-named test):
-    an empty `openai_api_key` under the default `llm_provider="openai"` must not crash
+    an empty `openai_api_key` under `llm_provider="openai"` (explicitly set; the pre-v1.9
+    default) must not crash
     `from_settings` — the `openai` SDK raises at *construction* time for a falsy `api_key` with
     no `OPENAI_API_KEY` env var either, which would crash `app.main`'s module-level wiring on
     every offline dev boot."""

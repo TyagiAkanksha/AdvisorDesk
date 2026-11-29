@@ -79,13 +79,15 @@ def test_build_embedder_nvidia_returns_openai_compatible_embedder() -> None:
     assert isinstance(embedder, OpenAICompatibleEmbedder)
 
 
-def test_build_embedder_default_settings_is_openai_and_never_loads_fastembed(
+def test_build_embedder_openai_provider_is_openai_and_never_loads_fastembed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from app.rag.embedder_factory import build_embedder
 
     monkeypatch.delitem(sys.modules, "fastembed", raising=False)
-    assert isinstance(build_embedder(Settings()), OpenAICompatibleEmbedder)
+    assert isinstance(
+        build_embedder(Settings(embedding_provider="openai")), OpenAICompatibleEmbedder
+    )
     assert "fastembed" not in sys.modules
 
 

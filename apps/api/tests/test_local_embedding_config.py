@@ -43,9 +43,9 @@ def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
 # ---- A1: provider + new fields ----
 
 
-def test_embedding_provider_accepts_local_and_default_is_still_openai() -> None:
+def test_embedding_provider_accepts_local_and_default_is_local() -> None:
     assert Settings(embedding_provider="local").embedding_provider == "local"
-    assert Settings().embedding_provider == "openai"
+    assert Settings().embedding_provider == "local"
 
 
 def test_embedding_provider_still_rejects_unknown_value() -> None:
@@ -98,7 +98,7 @@ def test_embedding_base_url_is_empty_for_local() -> None:
 
 
 def test_openai_embedding_key_and_url_unchanged() -> None:
-    s = Settings(openai_api_key="sk-o")
+    s = Settings(embedding_provider="openai", openai_api_key="sk-o")
     assert s.embedding_api_key.get_secret_value() == "sk-o"
     assert s.embedding_base_url == "https://api.openai.com/v1"
 
@@ -179,7 +179,12 @@ def test_boot_checks_local_embedding_still_requires_llm_key(
 def test_boot_checks_openai_embedding_key_still_required_when_not_local(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    s = _prod(monkeypatch, LLM_PROVIDER="anthropic", ANTHROPIC_API_KEY="sk-ant")
+    s = _prod(
+        monkeypatch,
+        LLM_PROVIDER="anthropic",
+        ANTHROPIC_API_KEY="sk-ant",
+        EMBEDDING_PROVIDER="openai",
+    )
     errors = missing_api_key_errors(s)
     assert len(errors) == 1
     assert "OPENAI_API_KEY" in errors[0]

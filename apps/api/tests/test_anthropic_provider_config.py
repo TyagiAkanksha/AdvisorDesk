@@ -2,7 +2,7 @@
 
 Pins: `llm_provider` accepts "anthropic"; `anthropic_api_key` (env ANTHROPIC_API_KEY, alias
 CLAUDE_API_KEY); `llm_api_key` resolves to it under anthropic; new `embedding_provider`
-(default "openai") with `embedding_api_key`, so embeddings stay on OpenAI when
+(pre-v1.9 default "openai") with `embedding_api_key`, so embeddings stay on OpenAI when
 llm_provider=anthropic; no base-url-mismatch warning for anthropic.
 
 DB-less. `Settings` has no env_file, so isolation = stripping env vars via monkeypatch.
@@ -88,8 +88,8 @@ def test_llm_api_key_unchanged_for_openai_and_nvidia() -> None:
     )
 
 
-def test_embedding_provider_defaults_to_openai() -> None:
-    assert Settings().embedding_provider == "openai"
+def test_embedding_provider_defaults_to_local() -> None:
+    assert Settings().embedding_provider == "local"
 
 
 def test_embedding_provider_accepts_nvidia_and_rejects_anthropic() -> None:
@@ -101,6 +101,7 @@ def test_embedding_provider_accepts_nvidia_and_rejects_anthropic() -> None:
 def test_embedding_api_key_is_openai_key_even_under_anthropic_llm() -> None:
     settings = Settings(
         llm_provider="anthropic",
+        embedding_provider="openai",
         openai_api_key="sk-openai-emb",
         anthropic_api_key="sk-ant-x",
         nvidia_api_key="nv",
@@ -116,6 +117,7 @@ def test_embedding_api_key_follows_embedding_provider_nvidia() -> None:
 def test_embedder_from_settings_uses_openai_key_and_base_url_under_anthropic() -> None:
     settings = Settings(
         llm_provider="anthropic",
+        embedding_provider="openai",
         openai_api_key="sk-openai-emb",
         anthropic_api_key="sk-ant-x",
     )
@@ -145,9 +147,9 @@ def test_no_base_url_mismatch_warning_for_anthropic(caplog: pytest.LogCaptureFix
     assert not [r for r in caplog.records if "llm_base_url" in r.getMessage()]
 
 
-def test_existing_defaults_unchanged() -> None:
+def test_existing_defaults_unchanged_except_provider() -> None:
     settings = Settings()
-    assert settings.llm_provider == "openai"
+    assert settings.llm_provider == "anthropic"
     assert settings.llm_base_url == "https://api.openai.com/v1"
     assert settings.embedding_model == "text-embedding-3-small"
     assert settings.embedding_dimensions == 1024

@@ -353,5 +353,8 @@ def test_build_judge_returns_openai_judge_otherwise(provider: str) -> None:
     assert isinstance(judge, OpenAIJudge)
 
 
-def test_build_judge_default_settings_is_openai_judge() -> None:
-    assert isinstance(build_judge(Settings()), OpenAIJudge)
+def test_build_judge_default_settings_is_anthropic_judge(monkeypatch: pytest.MonkeyPatch) -> None:
+    """v1.9: an unset provider means Claude, so the default judge is the Anthropic one."""
+    for name in ("LLM_PROVIDER", "JUDGE_PROVIDER", "JUDGE_MODEL", "CHAT_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    assert isinstance(build_judge(Settings()), AnthropicJudge)

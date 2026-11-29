@@ -9,8 +9,9 @@ Spec: `advisordesk-prd.md` §8.1 (file shape + expected outcomes), §10 Phase 7 
 (`app.rag.retrieval.retrieve` / the `ChatLLM` Protocol, `app.rag.synthesis`) rather than a parallel
 implementation, so the harness measures exactly what production does — never HTTP/SSE, the service
 path directly (task brief Context). `embedder`/`chat_llm`/`judge` are all injectable seams
-(`tests/test_groundedness.py` exercises `run_eval` with scripted fakes; the real OpenAI-backed
-wiring lives only in `_run_from_cli`/`__main__`, below).
+(`tests/test_groundedness.py` exercises `run_eval` with scripted fakes; the real judge wiring
+(built by `app.eval.judge_factory.build_judge`; Anthropic by default) lives only in
+`_run_from_cli`/`__main__`, below).
 
 Controller rulings this module builds to (see the task-02 report for the full rationale):
 
@@ -30,8 +31,9 @@ Phase-9 task-05 (metrics v2): `GroundednessJudge`, `_split_sentences`, retrieval
 precision@k/MRR, and the three new rubric judges (answer relevance, context precision, context
 recall) all now live in — or are re-exported from — `app.eval.metrics`, a pure leaf module with no
 DB/network/`Settings` dependency (task file Interfaces: "simpler and preferred" option). This
-module still owns everything that touches the DB, an LLM, or `Settings`: `OpenAIJudge` (the real
-judge, now also implementing the three rubric methods), `_evaluate_question`'s wiring of
+module still owns everything that touches the DB, an LLM, or `Settings`:
+`OpenAIJudge` (the OpenAI judge, now also implementing the three rubric methods; the judge
+actually used is built by `app.eval.judge_factory.build_judge`), `_evaluate_question`'s wiring of
 `app.eval.metrics`'s pure functions around the real `retrieve()`/`resolve_expected_chunks()`
 calls, and the CLI.
 """
@@ -200,7 +202,7 @@ class EvalReport:
     # only falling back to slug-level scoring with no trace.
     unresolved_expected_chunks: int = 0
     # Fix round 2 (Opus re-review, N1): how many rows the batched context-precision judge
-    # returned a reply for that survived every parse check (`OpenAIJudge._parse_chunk_relevance`)
+    # returned a reply for that survived every parse check (`JudgeBase._parse_chunk_relevance`)
     # — a reply that is STILL unparsable after fence-stripping falls back to `None` (N/A) rather
     # than a fabricated `0.0`, and this count is the trace that a silent N/A ever happened at all
     # (mirrors `unresolved_expected_chunks`'s own role for the retrieval side). Defaulted so
@@ -224,12 +226,17 @@ _JUDGE_SYSTEM_PROMPT = (
     "You are a strict fact-checking judge. You are given SOURCE passages and one CLAIM (one "
     "sentence from an answer that was supposed to be grounded in those sources). Reply with "
     "exactly one word: YES if the claim is fully and directly supported by the sources (no "
-    "unsupported addition, no contradiction), or NO otherwise."
+    "unsupported addition, no contradiction), or NO otherwise. The SOURCES are passages of the "
+    "firm's published guidance, so attributing a claim to the firm's (published) guidance is "
+    "correct and is not, by itself, an unsupported addition; every other part of the claim, "
+    "including what the guidance is said to recommend, require or warn, must still be fully and "
+    "directly supported."
 )
 
 # The three new rubric judges (task-05 Interfaces). Each ends with the same YES/NO + reason
-# instruction, parsed by `OpenAIJudge._ask_yes_no` below — unlike `_JUDGE_SYSTEM_PROMPT` above
-# (unchanged: still a bare one-word "YES"/"NO" reply, its own pinned wire format from phase-7).
+# instruction, parsed by `JudgeBase._ask_yes_no` below — like `_JUDGE_SYSTEM_PROMPT` above, via
+# the shared `_parse_verdict` (that prompt asks for a bare one-word reply, the rubrics for a
+# verdict line plus a reason).
 _YES_NO_SUFFIX = "Reply with YES or NO on the first line, then one short line giving your reason."
 
 _ANSWER_RELEVANCE_PROMPT = (
@@ -288,6 +295,75 @@ def _strip_code_fence(content: str) -> str:
     return match.group(1).strip() if match else stripped
 
 
+_VERDICT_LABEL_RE = re.compile(r"^(?:final\s+)?(?:verdict|answer)\s*[:\-–—]\s*", re.IGNORECASE)
+_EMPHASIS = str.maketrans("", "", "*_`")
+# A leading markdown heading marker (`#`…`######`) or fenced-code marker (```, ```text).
+_MARKER_RE = re.compile(r"^(?:#{1,6}\s+|```\w*)")
+# A line made only of separator characters (`---`, `***`, `===`, a lone `**`) is not a candidate.
+_SEPARATOR_RE = re.compile(r"^[-*_=~\s]+$")
+# A leading YES/NO word, word-bounded: `NOT`, `NONE`, `No source…` and `Yes the…` do not match.
+_LEADING_VERDICT_RE = re.compile(r"^(YES|NO)(?=$|[.,!:;)—–]|\s+[—–-])")
+
+
+def _normalise_verdict_line(line: str) -> str:
+    """Upper-case `line` with a leading heading/fence marker, markdown emphasis/backticks, a
+    leading `Verdict:`/`Answer:`/`Final answer:`/`Final verdict:` label and trailing `.`/`!`
+    removed. Empty for a separator-only line (`---`, `***`, `===`)."""
+    stripped = line.strip()
+    if _SEPARATOR_RE.match(stripped):
+        return ""
+    stripped = _MARKER_RE.sub("", stripped).translate(_EMPHASIS).strip()
+    cleaned = _VERDICT_LABEL_RE.sub("", stripped)
+    return cleaned.rstrip(".!").strip().upper()
+
+
+def _parse_verdict(reply: str) -> bool:
+    """Read a judge reply's YES/NO verdict. Candidate lines are the non-empty lines left after
+    normalisation (markdown/fence/heading markers, `Verdict:` labels and separator-only lines
+    are dropped). In order: (1) first and last candidate both exactly YES/NO but different — a
+    contradictory reply — is logged at WARNING and treated as NO; (2) the first candidate is
+    exactly YES/NO; (3) the last candidate is exactly YES/NO (a reasoned reply ending in its
+    verdict, which beats a first word like "No source names…"); (4) the first candidate begins
+    with the word YES/NO (`YES, supported`, `NO — reason`). Anything else is unparseable:
+    logged at WARNING and treated as NO.
+    """
+    lines = [n for line in reply.splitlines() if (n := _normalise_verdict_line(line))]
+    verdicts = ("YES", "NO")
+    if lines and lines[0] in verdicts and lines[-1] in verdicts and lines[0] != lines[-1]:
+        logger.warning("judge verdict is contradictory (first and last line differ): %r", reply)
+        return False
+    for candidate in lines[:1] + lines[-1:]:
+        if candidate in verdicts:
+            return candidate == "YES"
+    if lines and (match := _LEADING_VERDICT_RE.match(lines[0])):
+        return match.group(1) == "YES"
+    logger.warning("judge returned an unparseable YES/NO verdict: %r", reply)
+    return False
+
+
+_JSON_START_RE = re.compile(r"[\[{]")
+
+
+def _last_json_array(text: str) -> list[object] | None:
+    """The last top-level non-empty JSON array of objects embedded in `text` (a reply with prose
+    before the JSON), or None. Scans forward, decoding each JSON value and skipping past it, so
+    an array nested inside an object or a verdict entry, or a trailing citation like `[0]`, is
+    never mistaken for (or allowed to shadow) the verdict array. A bare `{"verdicts": [...]}`
+    object is not accepted."""
+    decoder = json.JSONDecoder()
+    found: list[object] | None = None
+    pos = 0
+    while (match := _JSON_START_RE.search(text, pos)) is not None:
+        try:
+            value, pos = decoder.raw_decode(text, match.start())
+        except json.JSONDecodeError:
+            pos = match.start() + 1
+            continue
+        if isinstance(value, list) and value and all(isinstance(v, dict) for v in value):
+            found = value
+    return found
+
+
 class JudgeBase:
     """Provider-neutral judge logic: prompts, user-message building and reply parsing. A
     subclass supplies only `_ask(system, user) -> str` (the one provider wire call, returning
@@ -299,30 +375,30 @@ class JudgeBase:
         raise NotImplementedError
 
     def is_supported(self, claim_text: str, chunk_texts: Sequence[str]) -> bool:
-        """Ask the judge model whether `claim_text` is supported by `chunk_texts`."""
+        """Ask the judge model whether `claim_text` is supported by `chunk_texts`; the reply is
+        read by `_parse_verdict`."""
         sources = (
             "\n\n".join(f"[{i + 1}] {text}" for i, text in enumerate(chunk_texts))
             if chunk_texts
             else "(no source passages)"
         )
         user_message = f"SOURCES:\n{sources}\n\nCLAIM: {claim_text}\n\nIs the claim supported?"
-        return self._ask(_JUDGE_SYSTEM_PROMPT, user_message).upper().startswith("YES")
+        return _parse_verdict(self._ask(_JUDGE_SYSTEM_PROMPT, user_message))
 
     def _ask_yes_no(self, system: str, user: str) -> bool:
-        """Call `_ask`, parse its first line as the YES/NO verdict, and log the reason line at
-        DEBUG (no schema stores it — DESIGN does not ask for one).
+        """Call `_ask`, read the YES/NO verdict with `_parse_verdict` (see its docstring for the
+        full order, contradiction rule and separator/heading handling) and log the reason
+        text at DEBUG (no schema stores it — DESIGN does not ask for one).
 
-        M5 (Opus review, ledgered as a ride item): a reply that doesn't start with "YES" — a
-        genuinely malformed one included — is treated as NO, never raised. Low risk with an
-        explicit format instruction and gpt-4o, but this silently biases toward NO with no counter
-        for how often a reply is actually malformed versus a real "NO".
+        An unparseable reply is logged at WARNING and treated as NO, never raised, so a
+        genuinely malformed-reply rate stays visible in the logs.
         """
         content = self._ask(system, user)
-        first_line, _, rest = content.partition("\n")
+        _, _, rest = content.partition("\n")
         reason = rest.strip()
         if reason:
             logger.debug("judge reason: %s", reason)
-        return first_line.strip().upper().startswith("YES")
+        return _parse_verdict(content)
 
     def is_answer_relevant(self, question: str, answer_text: str) -> bool:
         """Ask the judge model whether `answer_text` actually addresses `question`."""
@@ -375,18 +451,22 @@ class JudgeBase:
         reply (fix round 1, Cost ruling). `content` is first passed through `_strip_code_fence`
         (fix round 2, N1) so a reply wrapped in a ``` or ```json fence — the single most common
         deviation for a chat model told to emit bare JSON — still parses to the SAME verdicts as
-        an unfenced reply. ANYTHING still unexpected after that — invalid JSON, not a list, the
-        wrong length, a missing/duplicate/out-of-range `index`, a non-bool `relevant` — returns
-        `None` (fix round 2, N1: not-applicable, consistent with ruling I4 — never a fabricated
-        `0.0`) plus a WARNING log naming the RAW (unstripped) reply, so a genuinely malformed-
-        output rate is visible in logs without ever aborting a whole eval run over one bad reply.
+        an unfenced reply; if the reply still isn't JSON, the LAST top-level non-empty array of
+        objects after any prose is used (`_last_json_array`). ANYTHING still unexpected after
+        that — invalid JSON, not a list, the wrong length, a missing/duplicate/out-of-range
+        `index`, a non-bool `relevant` — returns `None` (fix round 2, N1: not-applicable,
+        consistent with ruling I4 — never a fabricated `0.0`) plus a WARNING log naming the RAW
+        (unstripped) reply, so a genuinely malformed-output rate is visible in logs without
+        ever aborting a whole eval run over one bad reply.
         """
         stripped = _strip_code_fence(content)
         try:
             parsed = json.loads(stripped)
         except json.JSONDecodeError:
-            logger.warning("context-precision judge returned unparseable JSON: %r", content)
-            return None
+            parsed = _last_json_array(stripped)
+            if parsed is None:
+                logger.warning("context-precision judge returned unparseable JSON: %r", content)
+                return None
         if not isinstance(parsed, list) or len(parsed) != expected_count:
             logger.warning("context-precision judge returned malformed verdicts: %r", content)
             return None
@@ -1241,10 +1321,11 @@ def _run_from_cli(
     the run loop (fix round 1, I1/M8 — one subprocess call and one value for the whole family,
     not one per run).
 
-    Task-05: the same `OpenAIJudge` instance built from `settings.judge_model` is passed as BOTH
-    `judge` (faithfulness) and `metrics_judge` (the three rubric methods) — one object structurally
-    satisfies both seams — and `record_run` is told `judge_model=settings.judge_model` (the model
-    that ACTUALLY judged this run), not `settings.chat_model`.
+    Task-05: the same judge instance (built by `build_judge` from `settings.judge_model`) is
+    passed as BOTH `judge` (faithfulness) and `metrics_judge` (the three rubric methods) — one
+    object structurally satisfies both seams — and `record_run` is told
+    `judge_model=settings.judge_model` (the model that ACTUALLY judged
+    this run), not `settings.chat_model`.
     """
     args = _parse_args(argv)
     # Fix wave D2 (t03 review M1): `--no-persist` means no run this invocation is ever written,

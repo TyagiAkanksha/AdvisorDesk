@@ -277,7 +277,9 @@ def test_boot_checks_anthropic_active_key_missing_names_anthropic(
 def test_boot_checks_anthropic_with_openai_embeddings_missing_reports_openai_only(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    s = _prod(monkeypatch, LLM_PROVIDER="anthropic", ANTHROPIC_API_KEY="a")
+    s = _prod(
+        monkeypatch, LLM_PROVIDER="anthropic", ANTHROPIC_API_KEY="a", EMBEDDING_PROVIDER="openai"
+    )
     errors = missing_api_key_errors(s)
     assert len(errors) == 1
     assert "OPENAI_API_KEY" in errors[0]
@@ -302,7 +304,7 @@ def test_boot_checks_nvidia_llm_and_embedding_name_nvidia(
 def test_boot_checks_nvidia_llm_openai_embeddings_reports_openai(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    s = _prod(monkeypatch, LLM_PROVIDER="nvidia", NVIDIA_API_KEY="n")
+    s = _prod(monkeypatch, LLM_PROVIDER="nvidia", NVIDIA_API_KEY="n", EMBEDDING_PROVIDER="openai")
     errors = missing_api_key_errors(s)
     assert len(errors) == 1 and "OPENAI_API_KEY" in errors[0]
 

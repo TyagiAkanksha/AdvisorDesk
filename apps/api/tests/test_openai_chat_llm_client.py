@@ -84,7 +84,8 @@ def _stream_response(events: list[dict[str, object] | None]) -> httpx.Response:
 
 def test_from_settings_uses_the_openai_key_when_provider_is_openai() -> None:
     """Design pin #3: `from_settings` builds the client with `settings.llm_api_key` — under the
-    default `llm_provider="openai"`, that must be `settings.openai_api_key`, NOT
+    `llm_provider="openai"` (explicit; the pre-v1.9 default), that must be
+    `settings.openai_api_key`, NOT
     `settings.nvidia_api_key` (task-14: "the credential field `nvidia_api_key`... is used for
     BOTH [chat and embedding] and must pick up the OpenAI key" — via the new `llm_api_key`
     property).
@@ -133,10 +134,11 @@ def test_from_settings_falls_back_to_unset_api_key_when_openai_api_key_is_empty(
 
 
 def test_from_settings_uses_the_openai_default_chat_model() -> None:
-    """A zero-env-var `Settings()` (defaults now OpenAI, task-14 design pin #1) round-trips onto
-    the chat client built from it: `gpt-4o-mini`.
+    """An explicit `llm_provider="openai"` `Settings()` (task-14 design pin #1; the zero-env
+    default has been Claude since v1.9) round-trips onto the chat client built from it:
+    `gpt-5.4-mini`.
     """
-    chat_llm = OpenAICompatibleChatLLM.from_settings(Settings())
+    chat_llm = OpenAICompatibleChatLLM.from_settings(Settings(llm_provider="openai"))
 
     assert chat_llm._model == "gpt-5.4-mini"
 

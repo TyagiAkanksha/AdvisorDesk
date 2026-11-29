@@ -472,7 +472,8 @@ def test_from_settings_reuses_embedding_timeout_and_max_retries() -> None:
 
     Task 6R-14 pre-authorized pinned edit: explicit `llm_provider="nvidia"` alongside the
     `nvidia_api_key` this test sets — makes the NVIDIA configuration this test exercises
-    unambiguous now that `llm_provider` (default `"openai"`) governs which key `from_settings`
+    unambiguous now that `llm_provider` (pre-v1.9 default `"openai"`) governs which key
+    `from_settings`
     actually reads (this particular test never asserts on `.api_key`, so it was not at risk of
     silently breaking, but gating it keeps every `nvidia_api_key=`-setting test in this file
     consistent).
@@ -495,7 +496,9 @@ def test_from_settings_reuses_embedding_timeout_and_max_retries() -> None:
 def test_new_conversation_shares_client_and_model_with_the_builder() -> None:
     """`new_conversation()` returns a DIFFERENT instance that shares the same underlying
     `client`/`model` (cheap to construct, no new HTTP client/connection pool per request)."""
-    agent_llm = OpenAICompatibleAgentLLM.from_settings(Settings(nvidia_api_key="test-key"))
+    agent_llm = OpenAICompatibleAgentLLM.from_settings(
+        Settings(llm_provider="openai", nvidia_api_key="test-key")
+    )
 
     conversation = agent_llm.new_conversation()
 

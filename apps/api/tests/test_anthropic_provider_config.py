@@ -2,7 +2,7 @@
 
 Pins: `llm_provider` accepts "anthropic"; `anthropic_api_key` (env ANTHROPIC_API_KEY, alias
 CLAUDE_API_KEY); `llm_api_key` resolves to it under anthropic; new `embedding_provider`
-(default "openai") with `embedding_api_key`, so embeddings stay on OpenAI when
+(pre-v1.9 default "openai") with `embedding_api_key`, so embeddings stay on OpenAI when
 llm_provider=anthropic; no base-url-mismatch warning for anthropic.
 
 DB-less. `Settings` has no env_file, so isolation = stripping env vars via monkeypatch.

@@ -84,7 +84,8 @@ def _stream_response(events: list[dict[str, object] | None]) -> httpx.Response:
 
 def test_from_settings_uses_the_openai_key_when_provider_is_openai() -> None:
     """Design pin #3: `from_settings` builds the client with `settings.llm_api_key` — under the
-    default `llm_provider="openai"`, that must be `settings.openai_api_key`, NOT
+    `llm_provider="openai"` (explicit; the pre-v1.9 default), that must be
+    `settings.openai_api_key`, NOT
     `settings.nvidia_api_key` (task-14: "the credential field `nvidia_api_key`... is used for
     BOTH [chat and embedding] and must pick up the OpenAI key" — via the new `llm_api_key`
     property).

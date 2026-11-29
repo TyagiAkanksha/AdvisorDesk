@@ -443,10 +443,11 @@ Definition of done: a stranger can follow the README, run the demo script end to
   `chat_model` stays `claude-haiku-5-5`, and `similarity_threshold` defaults to `0.65` under local.
   The OpenAI/NVIDIA code paths are unchanged, so rollback is config-only (`LLM_PROVIDER=openai`,
   `EMBEDDING_PROVIDER=openai`, then re-embed). `.env.example` now ships the Claude/local setup with the
-  OpenAI/NVIDIA values in a commented fallback block. Updates §3, §7.2, §9, §13.
+  OpenAI/NVIDIA values in a commented fallback block. Updates §3, §7 steps 2 and 5, §9, §11.
   Eval judge fix (added to v1.9 on 2026-11-29): the judge verdict parser now accepts a reasoned reply ending in a bare
   YES/NO line and JSON after prose, and the judge prompt states the sources are the firm's published
-  guidance; groundedness numbers from before and after this fix are not directly comparable.
+  guidance; contradictory or unparseable verdicts are logged and count as NO, and what the guidance is said to
+  recommend, require or warn must still be supported by the sources; groundedness numbers from before and after this fix are not directly comparable.
 - **v1.8** — Two additive provider options (2026-11-16); also caps the public chat `message` at 4000 characters. (1) Optional Anthropic provider (PR #59):
   `LLM_PROVIDER=anthropic` runs chat, agent and eval judge on `claude-haiku-5-5` via the official
   SDK; embeddings are independent via `EMBEDDING_PROVIDER`. (2) `EMBEDDING_PROVIDER=local`

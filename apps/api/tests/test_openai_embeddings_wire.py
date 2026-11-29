@@ -160,7 +160,8 @@ def test_openai_embed_texts_still_returns_validated_vectors_in_order() -> None:
 
 def test_from_settings_uses_the_openai_key_when_provider_is_openai() -> None:
     """Design pin #2: `from_settings` builds the client with `settings.llm_api_key` — under the
-    default `llm_provider="openai"`, that must be `settings.openai_api_key`, NOT
+    `llm_provider="openai"` (explicit; the pre-v1.9 default), that must be
+    `settings.openai_api_key`, NOT
     `settings.nvidia_api_key` (task-14: "the credential field `nvidia_api_key`... must pick up
     the OpenAI key" — via the new `llm_api_key` property, not by repurposing the old field name).
     """
@@ -196,7 +197,8 @@ def test_from_settings_falls_back_to_unset_api_key_when_openai_api_key_is_empty(
     """Dev-mode boot-safety, extended to the OpenAI branch (mirrors
     `test_embeddings_client.py`'s existing NVIDIA-shape boot-safety pin, and task-14 design pin
     #1: "The empty-key... boot-safety fallback pattern stays"): an empty `openai_api_key` under
-    the default `llm_provider="openai"` must not crash `from_settings` — the `openai` SDK raises
+    `llm_provider="openai"` (explicit; the pre-v1.9 default) must not crash
+    `from_settings` — the `openai` SDK raises
     at *construction* time for a falsy `api_key` with no `OPENAI_API_KEY` env var either, which
     would crash `app.main`'s module-level wiring on every offline dev boot.
     """

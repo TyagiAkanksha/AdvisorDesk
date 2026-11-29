@@ -56,8 +56,8 @@ retuned 0.35→0.5 — see `env-checklist.md`) — `OPENAI_API_KEY` is the crede
 the live parameter set (it remains available as a legacy/optional SSM parameter only if
 `LLM_PROVIDER` is ever set back to `nvidia`). A disaster-recovery rebuild of this instance's SSM
 parameters should create `ANTHROPIC_API_KEY` (required by the app under the v1.9 defaults; `fetch-secrets.sh`
-skips it silently if absent) and `OPENAI_API_KEY` (`fetch-secrets.sh` still hard-requires it), not
-`NVIDIA_API_KEY`. The owner writes them from
+skips it silently if absent) and both `OPENAI_API_KEY` and `NVIDIA_API_KEY` (`fetch-secrets.sh` still
+hard-requires both under `set -euo pipefail`, so create or keep them; see `env-checklist.md`). The owner writes them from
 their own terminal; the instance role reads + decrypts them. On the box,
 `/opt/advisordesk/fetch-secrets.sh` renders them into `/opt/advisordesk/.env` (it prints only a
 count, never a value). All the **non-secret

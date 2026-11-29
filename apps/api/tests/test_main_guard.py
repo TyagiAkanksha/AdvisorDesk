@@ -263,7 +263,7 @@ def test_openai_api_key_guard_raises_in_production_when_blank(
     (under the explicit `llm_provider="openai"` the baseline pins — this is the active
     provider's key).
 
-    A missing `OPENAI_API_KEY` under the default provider boots cleanly
+    A missing `OPENAI_API_KEY` under the pre-v1.9 default provider (`openai`) boots cleanly
     today but every publish/chat/agent call fails at the first real
     embedding/completion request instead — never until an admin or client
     actually uses it, which is worse than failing fast at boot. This is the

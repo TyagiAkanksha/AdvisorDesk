@@ -9,8 +9,9 @@ Spec: `advisordesk-prd.md` §8.1 (file shape + expected outcomes), §10 Phase 7 
 (`app.rag.retrieval.retrieve` / the `ChatLLM` Protocol, `app.rag.synthesis`) rather than a parallel
 implementation, so the harness measures exactly what production does — never HTTP/SSE, the service
 path directly (task brief Context). `embedder`/`chat_llm`/`judge` are all injectable seams
-(`tests/test_groundedness.py` exercises `run_eval` with scripted fakes; the real OpenAI-backed
-wiring lives only in `_run_from_cli`/`__main__`, below).
+(`tests/test_groundedness.py` exercises `run_eval` with scripted fakes; the real judge wiring
+(built by `app.eval.judge_factory.build_judge`; Anthropic by default) lives only in
+`_run_from_cli`/`__main__`, below).
 
 Controller rulings this module builds to (see the task-02 report for the full rationale):
 
@@ -30,8 +31,9 @@ Phase-9 task-05 (metrics v2): `GroundednessJudge`, `_split_sentences`, retrieval
 precision@k/MRR, and the three new rubric judges (answer relevance, context precision, context
 recall) all now live in — or are re-exported from — `app.eval.metrics`, a pure leaf module with no
 DB/network/`Settings` dependency (task file Interfaces: "simpler and preferred" option). This
-module still owns everything that touches the DB, an LLM, or `Settings`: `OpenAIJudge` (the real
-judge, now also implementing the three rubric methods), `_evaluate_question`'s wiring of
+module still owns everything that touches the DB, an LLM, or `Settings`:
+`OpenAIJudge` (the OpenAI judge, now also implementing the three rubric methods; the judge
+actually used is built by `app.eval.judge_factory.build_judge`), `_evaluate_question`'s wiring of
 `app.eval.metrics`'s pure functions around the real `retrieve()`/`resolve_expected_chunks()`
 calls, and the CLI.
 """
@@ -200,7 +202,7 @@ class EvalReport:
     # only falling back to slug-level scoring with no trace.
     unresolved_expected_chunks: int = 0
     # Fix round 2 (Opus re-review, N1): how many rows the batched context-precision judge
-    # returned a reply for that survived every parse check (`OpenAIJudge._parse_chunk_relevance`)
+    # returned a reply for that survived every parse check (`JudgeBase._parse_chunk_relevance`)
     # — a reply that is STILL unparsable after fence-stripping falls back to `None` (N/A) rather
     # than a fabricated `0.0`, and this count is the trace that a silent N/A ever happened at all
     # (mirrors `unresolved_expected_chunks`'s own role for the retrieval side). Defaulted so
@@ -384,8 +386,8 @@ class JudgeBase:
         return _parse_verdict(self._ask(_JUDGE_SYSTEM_PROMPT, user_message))
 
     def _ask_yes_no(self, system: str, user: str) -> bool:
-        """Call `_ask`, read the YES/NO verdict with `_parse_verdict` (first-line verdict, else a
-        final bare YES/NO line after reasoning, else a leading YES/NO word) and log the reason
+        """Call `_ask`, read the YES/NO verdict with `_parse_verdict` (see its docstring for the
+        full order, contradiction rule and separator/heading handling) and log the reason
         text at DEBUG (no schema stores it — DESIGN does not ask for one).
 
         An unparseable reply is logged at WARNING and treated as NO, never raised, so a
@@ -449,13 +451,13 @@ class JudgeBase:
         reply (fix round 1, Cost ruling). `content` is first passed through `_strip_code_fence`
         (fix round 2, N1) so a reply wrapped in a ``` or ```json fence — the single most common
         deviation for a chat model told to emit bare JSON — still parses to the SAME verdicts as
-        an unfenced reply; if the reply still isn't JSON, the LAST JSON array after any prose is
-        used (`_last_json_array`). ANYTHING still unexpected after that — invalid JSON, not a
-        list, the wrong length, a missing/duplicate/out-of-range `index`, a non-bool `relevant` —
-        returns `None` (fix round 2, N1: not-applicable, consistent with ruling I4 — never a
-        fabricated `0.0`) plus a WARNING log naming the RAW (unstripped) reply, so a genuinely
-        malformed-output rate is visible in logs without ever aborting a whole eval run over one
-        bad reply.
+        an unfenced reply; if the reply still isn't JSON, the LAST top-level non-empty array of
+        objects after any prose is used (`_last_json_array`). ANYTHING still unexpected after
+        that — invalid JSON, not a list, the wrong length, a missing/duplicate/out-of-range
+        `index`, a non-bool `relevant` — returns `None` (fix round 2, N1: not-applicable,
+        consistent with ruling I4 — never a fabricated `0.0`) plus a WARNING log naming the RAW
+        (unstripped) reply, so a genuinely malformed-output rate is visible in logs without
+        ever aborting a whole eval run over one bad reply.
         """
         stripped = _strip_code_fence(content)
         try:
@@ -1319,10 +1321,11 @@ def _run_from_cli(
     the run loop (fix round 1, I1/M8 — one subprocess call and one value for the whole family,
     not one per run).
 
-    Task-05: the same `OpenAIJudge` instance built from `settings.judge_model` is passed as BOTH
-    `judge` (faithfulness) and `metrics_judge` (the three rubric methods) — one object structurally
-    satisfies both seams — and `record_run` is told `judge_model=settings.judge_model` (the model
-    that ACTUALLY judged this run), not `settings.chat_model`.
+    Task-05: the same judge instance (built by `build_judge` from `settings.judge_model`) is
+    passed as BOTH `judge` (faithfulness) and `metrics_judge` (the three rubric methods) — one
+    object structurally satisfies both seams — and `record_run` is told
+    `judge_model=settings.judge_model` (the model that ACTUALLY judged
+    this run), not `settings.chat_model`.
     """
     args = _parse_args(argv)
     # Fix wave D2 (t03 review M1): `--no-persist` means no run this invocation is ever written,

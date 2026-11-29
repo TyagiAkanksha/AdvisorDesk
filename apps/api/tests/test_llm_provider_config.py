@@ -179,7 +179,8 @@ def test_llm_api_key_is_boot_safe_when_the_selected_providers_key_is_empty(
 ) -> None:
     """Task-14 design pin #1: "The empty-key... boot-safety fallback pattern stays (dev boots
     with no key)" — mirrors the existing empty-`nvidia_api_key` handling: a zero-env-var
-    `Settings()` (provider defaults `"openai"`, `openai_api_key` defaults empty) must resolve
+    `Settings()` (provider defaulted to `"openai"` before v1.9, `openai_api_key` defaults empty)
+    must resolve
     `llm_api_key` to an empty secret with NO exception anywhere in `Settings` construction or
     property resolution — exactly like `nvidia_api_key` has always behaved.
     """

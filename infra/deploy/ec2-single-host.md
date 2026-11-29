@@ -47,7 +47,7 @@ Cloudflare DNS (grey-cloud A records → Elastic IP)
 
 ## Secrets: SSM Parameter Store, never in the repo or chat
 
-The six secret-bearing/owner-specific values live as SSM parameters under `/advisordesk/`:
+The seven secret-bearing/owner-specific values live as SSM parameters under `/advisordesk/`:
 `DATABASE_URL`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `SESSION_SECRET`, `GOOGLE_CLIENT_ID`,
 `GOOGLE_CLIENT_SECRET` (all SecureString) and `ADMIN_EMAILS` (String). **Note (2026-09-06): the app switched from NVIDIA
 to OpenAI** (`text-embedding-3-small` embeddings + `gpt-4o-mini` chat, `SIMILARITY_THRESHOLD`

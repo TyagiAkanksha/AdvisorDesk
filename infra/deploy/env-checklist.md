@@ -60,7 +60,7 @@ that line), `ANTHROPIC_API_KEY` (or `CLAUDE_API_KEY`) in the box `.env`. `CHAT_M
 OPTIONAL under `LLM_PROVIDER=anthropic` (chat default `claude-haiku-5-5`; an unset judge defaults to
 `claude-sonnet-5-5` under an Anthropic judge, stronger than the answerer per DESIGN D7, and follows
 `JUDGE_PROVIDER`); an explicit mismatched name (e.g. a leftover `gpt-*`) fails at boot. Embeddings are
-independent (`EMBEDDING_PROVIDER`; prod is `local`, so `OPENAI_API_KEY` is not required at boot; keep it only for `EMBEDDING_PROVIDER=openai` or an OpenAI judge). Haiku 5.5 rejects `temperature`; the code
+independent (`EMBEDDING_PROVIDER`; prod is `local`, so `OPENAI_API_KEY` is not used at runtime; it is only needed for `EMBEDDING_PROVIDER=openai` or an OpenAI judge, but its SSM param must stay while `fetch-secrets.sh` requires it, see the `OPENAI_API_KEY` row). Haiku 5.5 rejects `temperature`; the code
 omits it. Rollback: `LLM_PROVIDER=openai` and restore the previous `CHAT_MODEL`/`JUDGE_MODEL`
 names (e.g. `gpt-5.4-mini`/`gpt-5.4`).
 

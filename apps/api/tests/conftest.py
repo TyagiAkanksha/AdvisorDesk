@@ -54,9 +54,9 @@ class _BlockedTextEmbedding:
 
     def __init__(self, *_args: object, **_kwargs: object) -> None:
         raise RuntimeError(
-            "A test tried to load the real fastembed model (a ~100 MB download on a fresh runner). "
-            "Pin EMBEDDING_PROVIDER=openai (or SIMILARITY_THRESHOLD etc.), inject a stub "
-            "`fastembed` via monkeypatch.setitem(sys.modules, ...), or opt in explicitly with "
+            "conftest guard: a test tried to load the real fastembed model (a ~100 MB download on "
+            "a fresh runner). Select a non-local embedder (EMBEDDING_PROVIDER=openai), inject a "
+            "stub `fastembed` via monkeypatch.setitem(sys.modules, ...), or mark the test "
             "@pytest.mark.real_fastembed."
         )
 
@@ -73,9 +73,13 @@ def _block_real_fastembed(request: pytest.FixtureRequest, monkeypatch: pytest.Mo
     """
     if request.node.get_closest_marker("real_fastembed"):
         return
-    guard = types.ModuleType("fastembed")
-    guard.TextEmbedding = _BlockedTextEmbedding  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "fastembed", guard)
+    # Both import paths: `from fastembed import TextEmbedding` and the direct submodule path
+    # `from fastembed.text.text_embedding import TextEmbedding` (which would otherwise reach the
+    # real class if the real package was imported earlier in the process).
+    for name in ("fastembed", "fastembed.text.text_embedding"):
+        guard = types.ModuleType(name)
+        guard.TextEmbedding = _BlockedTextEmbedding  # type: ignore[attr-defined]
+        monkeypatch.setitem(sys.modules, name, guard)
 
 
 def _require_database_url() -> str:

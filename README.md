@@ -32,7 +32,7 @@ reboot). Any rows previously embedded with OpenAI's `text-embedding-3-small` nee
 (`python scripts/reembed.py`) because the embedding space changes. **Upgrading a pre-v1.9 `.env`:**
 set `EMBEDDING_PROVIDER=local`, add `ANTHROPIC_API_KEY`, set `LLM_PROVIDER=anthropic`, and delete
 any `SIMILARITY_THRESHOLD=0.5`, `CHAT_MODEL=gpt-*`, `EMBEDDING_MODEL` and `LLM_BASE_URL` lines
-(a leftover gpt-* `CHAT_MODEL` fails at boot and an explicit `0.5` threshold stops refusals under
+(a leftover gpt-* `CHAT_MODEL` or `JUDGE_MODEL` fails at boot unless you also set `LLM_PROVIDER`/`JUDGE_PROVIDER=openai` and an explicit `0.5` threshold stops refusals under
 local), then re-embed. OpenAI/NVIDIA remain an opt-in
 fallback: see the commented fallback block in `.env.example` (`LLM_PROVIDER=openai`,
 `EMBEDDING_PROVIDER=openai`, `OPENAI_API_KEY`).

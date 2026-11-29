@@ -225,13 +225,15 @@ _JUDGE_SYSTEM_PROMPT = (
     "sentence from an answer that was supposed to be grounded in those sources). Reply with "
     "exactly one word: YES if the claim is fully and directly supported by the sources (no "
     "unsupported addition, no contradiction), or NO otherwise. The SOURCES are passages of the "
-    "firm's published guidance, so a claim that attributes its content to the firm's (published) "
-    "guidance is correctly attributed: judge only whether the substance is supported."
+    "firm's published guidance, so attributing a claim to the firm's (published) guidance is "
+    "correct and is not, by itself, an unsupported addition; every other part of the claim must "
+    "still be fully and directly supported."
 )
 
 # The three new rubric judges (task-05 Interfaces). Each ends with the same YES/NO + reason
-# instruction, parsed by `OpenAIJudge._ask_yes_no` below — unlike `_JUDGE_SYSTEM_PROMPT` above
-# (unchanged: still a bare one-word "YES"/"NO" reply, its own pinned wire format from phase-7).
+# instruction, parsed by `JudgeBase._ask_yes_no` below — like `_JUDGE_SYSTEM_PROMPT` above, via
+# the shared `_parse_verdict` (that prompt asks for a bare one-word reply, the rubrics for a
+# verdict line plus a reason).
 _YES_NO_SUFFIX = "Reply with YES or NO on the first line, then one short line giving your reason."
 
 _ANSWER_RELEVANCE_PROMPT = (
@@ -290,43 +292,47 @@ def _strip_code_fence(content: str) -> str:
     return match.group(1).strip() if match else stripped
 
 
-_VERDICT_LABEL_RE = re.compile(r"^(?:verdict|answer|final answer)\s*:\s*", re.IGNORECASE)
+_VERDICT_LABEL_RE = re.compile(r"^(?:final\s+)?(?:verdict|answer)\s*[:\-–—]\s*", re.IGNORECASE)
+_EMPHASIS = str.maketrans("", "", "*_`")
+# A leading YES/NO word, word-bounded: `NOT`, `NONE`, `No source…` and `Yes the…` do not match.
+_LEADING_VERDICT_RE = re.compile(r"^(YES|NO)(?=$|[.,!:;)—–]|\s+[—–-])")
 
 
-def _normalise_verdict_token(text: str) -> str:
-    """Upper-case `text` with markdown emphasis/backticks, a leading `Verdict:`/`Answer:`/
-    `Final answer:` label and trailing `.`/`!` removed."""
-    cleaned = text.strip().strip("*_`").strip()
-    cleaned = _VERDICT_LABEL_RE.sub("", cleaned).strip("*_`").strip()
+def _normalise_verdict_line(line: str) -> str:
+    """Upper-case `line` with markdown emphasis/backticks, a leading `Verdict:`/`Answer:`/
+    `Final answer:`/`Final verdict:` label and trailing `.`/`!` removed."""
+    cleaned = _VERDICT_LABEL_RE.sub("", line.translate(_EMPHASIS).strip())
     return cleaned.rstrip(".!").strip().upper()
 
 
 def _parse_verdict(reply: str) -> bool:
-    """Read a judge reply's YES/NO verdict. Rule A: the first line's first word, if YES/NO.
-    Rule B: otherwise the last non-empty line, if it is exactly YES/NO (a reasoned reply that
-    ends in its verdict). Anything else is unparseable: logged at WARNING and treated as NO.
+    """Read a judge reply's YES/NO verdict, in this order: (1) the first non-empty line is
+    exactly YES/NO; (2) the last non-empty line is exactly YES/NO (a reasoned reply that ends in
+    its verdict, which beats a first word like "No source names…"); (3) the first line begins
+    with the word YES/NO (`YES, supported`, `NO — reason`). Anything else is unparseable: logged
+    at WARNING and treated as NO.
     """
-    lines = [line for line in reply.splitlines() if line.strip()]
-    if lines:
-        first_word = _normalise_verdict_token(lines[0].split(maxsplit=1)[0])
-        if first_word in ("YES", "NO"):
-            return first_word == "YES"
-        last = _normalise_verdict_token(lines[-1])
-        if last in ("YES", "NO"):
-            return last == "YES"
+    lines = [_normalise_verdict_line(line) for line in reply.splitlines() if line.strip()]
+    for candidate in (lines[:1], lines[-1:]):
+        if candidate and candidate[0] in ("YES", "NO"):
+            return candidate[0] == "YES"
+    if lines and (match := _LEADING_VERDICT_RE.match(lines[0])):
+        return match.group(1) == "YES"
     logger.warning("judge returned an unparseable YES/NO verdict: %r", reply)
     return False
 
 
 def _last_json_array(text: str) -> list[object] | None:
-    """The last JSON array embedded in `text` (a reply with prose before the JSON), or None."""
+    """The last non-empty JSON array of objects embedded in `text` (a reply with prose before
+    the JSON), or None. A trailing citation like `[0]` or an array nested in an object is not a
+    verdict array and must not shadow it."""
     decoder = json.JSONDecoder()
     for start in reversed([m.start() for m in re.finditer(r"\[", text)]):
         try:
             value, _ = decoder.raw_decode(text, start)
         except json.JSONDecodeError:
             continue
-        if isinstance(value, list):
+        if isinstance(value, list) and value and all(isinstance(v, dict) for v in value):
             return value
     return None
 
@@ -354,8 +360,8 @@ class JudgeBase:
 
     def _ask_yes_no(self, system: str, user: str) -> bool:
         """Call `_ask`, read the YES/NO verdict with `_parse_verdict` (first-line verdict, else a
-        final bare YES/NO line after reasoning) and log the reason text at DEBUG (no schema
-        stores it — DESIGN does not ask for one).
+        final bare YES/NO line after reasoning, else a leading YES/NO word) and log the reason
+        text at DEBUG (no schema stores it — DESIGN does not ask for one).
 
         An unparseable reply is logged at WARNING and treated as NO, never raised, so a
         genuinely malformed-reply rate stays visible in the logs.
@@ -421,10 +427,10 @@ class JudgeBase:
         an unfenced reply; if the reply still isn't JSON, the LAST JSON array after any prose is
         used (`_last_json_array`). ANYTHING still unexpected after that — invalid JSON, not a
         list, the wrong length, a missing/duplicate/out-of-range `index`, a non-bool `relevant` —
-        returns
-        `None` (fix round 2, N1: not-applicable, consistent with ruling I4 — never a fabricated
-        `0.0`) plus a WARNING log naming the RAW (unstripped) reply, so a genuinely malformed-
-        output rate is visible in logs without ever aborting a whole eval run over one bad reply.
+        returns `None` (fix round 2, N1: not-applicable, consistent with ruling I4 — never a
+        fabricated `0.0`) plus a WARNING log naming the RAW (unstripped) reply, so a genuinely
+        malformed-output rate is visible in logs without ever aborting a whole eval run over one
+        bad reply.
         """
         stripped = _strip_code_fence(content)
         try:

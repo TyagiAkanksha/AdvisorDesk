@@ -24,3 +24,10 @@ never scope expansion, always a follow-up note (PRD §11 implementer contract).
 - Stale "OpenAI is the default" wording remains in the do-not-touch adapter docstrings
   `app/rag/embeddings.py:10-12, :101, :118`; fix in a later pass that may edit those modules
   (claude-default review).
+- Count unparseable YES/NO judge verdicts in the eval report (like `malformed_judge_replies` for
+  context precision): `_parse_verdict` only logs a WARNING, so a run cannot show its unparseable
+  rate except by grepping the log (claude-default t02 review B-m4).
+- tiktoken downloads `cl100k_base` from `openaipublic.blob.core.windows.net` on a cold cache
+  (default cache `$TMPDIR/data-gym-cache`), so 35 chunking/lifecycle/seed tests need network on a
+  fresh CI runner. Vendor/pin the encoding or set `TIKTOKEN_CACHE_DIR` in CI (pre-existing, outside
+  the claude-default branch; claude-default t02 review).

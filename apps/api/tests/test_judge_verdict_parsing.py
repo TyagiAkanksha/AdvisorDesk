@@ -70,7 +70,7 @@ def _supported(reply: str) -> bool:
         ("`YES`", True),
         ("YES — supported by [1]", True),
         ("NO\nthe sources do not say that", False),
-        ("NO — contradicted\n\nYES", False),  # Rule A wins over a trailing YES
+        ("NO — contradicted\n\nYES", True),  # R7: a final verdict line wins
     ],
 )
 def test_is_supported_rule_a_first_word_verdict(reply: str, expected: bool) -> None:
